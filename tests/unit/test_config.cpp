@@ -137,6 +137,7 @@ TEST(Config, EnvOverrideCoversEveryParameter) {
         "VOTERPOOL_SERVER_SSL_CERT_PATH",   "VOTERPOOL_SERVER_SSL_KEY_PATH",
         "VOTERPOOL_SERVER_MAX_REQUEST_BODY_SIZE", "VOTERPOOL_SERVER_REQUEST_TIMEOUT_SEC",
         "VOTERPOOL_STORAGE_WRITE_BUFFER_SIZE", "VOTERPOOL_STORAGE_MAX_WRITE_BUFFER_NUMBER",
+        "VOTERPOOL_STORAGE_ARENA_BLOCK_SIZE",
         "VOTERPOOL_STORAGE_LOG_LEVEL",      "VOTERPOOL_STORAGE_REBUILD_INDEX_ON_START",
         "VOTERPOOL_AUTH_OIDC_JWKS_URL",     "VOTERPOOL_AUTH_OIDC_ISSUER",
         "VOTERPOOL_AUTH_OIDC_CACHE_TTL_SEC","VOTERPOOL_LOGGING_FORMAT",
@@ -152,6 +153,7 @@ TEST(Config, EnvOverrideCoversEveryParameter) {
     setenv("VOTERPOOL_SERVER_REQUEST_TIMEOUT_SEC", "77", 1);
     setenv("VOTERPOOL_STORAGE_WRITE_BUFFER_SIZE", "33554432", 1);
     setenv("VOTERPOOL_STORAGE_MAX_WRITE_BUFFER_NUMBER", "7", 1);
+    setenv("VOTERPOOL_STORAGE_ARENA_BLOCK_SIZE", "131072", 1);
     setenv("VOTERPOOL_STORAGE_LOG_LEVEL", "INFO", 1);
     setenv("VOTERPOOL_STORAGE_REBUILD_INDEX_ON_START", "true", 1);
     setenv("VOTERPOOL_AUTH_OIDC_JWKS_URL", "https://idp/jwks.json", 1);
@@ -176,6 +178,7 @@ TEST(Config, EnvOverrideCoversEveryParameter) {
     EXPECT_EQ(c.server.request_timeout_sec, 77);
     EXPECT_EQ(c.storage.write_buffer_size, 33554432u);
     EXPECT_EQ(c.storage.max_write_buffer_number, 7);
+    EXPECT_EQ(c.storage.arena_block_size, 131072u);
     EXPECT_EQ(c.storage.log_level, "INFO");
     EXPECT_TRUE(c.storage.rebuild_index_on_start);
     EXPECT_EQ(c.auth.oidc.jwks_url, "https://idp/jwks.json");
@@ -274,4 +277,48 @@ TEST(Config, McpSupportedVersionsValidationFailures) {
     AppConfig blank;
     blank.mcp.supported_versions = {"2026-07-28", ""};
     EXPECT_THROW(blank.validate(), ConfigError);
+}
+
+TEST(Config, StorageMemoryDefaults) {
+    AppConfig c;
+    EXPECT_EQ(c.storage.write_buffer_size, 64ull * 1024 * 1024);
+    EXPECT_EQ(c.storage.max_write_buffer_number, 2);
+    EXPECT_EQ(c.storage.arena_block_size, 64ull * 1024);
+    EXPECT_NO_THROW(c.validate());
+}
+
+TEST(Config, ArenaBlockSizeFromYamlAndEnv) {
+    EnvGuard guard({"VOTERPOOL_STORAGE_ARENA_BLOCK_SIZE", "VOTERPOOL_STORAGE_WRITE_BUFFER_SIZE",
+                    "VOTERPOOL_STORAGE_MAX_WRITE_BUFFER_NUMBER"});
+    std::string p = writeCfg("storage:\n  write_buffer_size: 16777216\n  max_write_buffer_number: 5\n"
+                             "  arena_block_size: 32768\n");
+    char arg0[] = "voterpool";
+    char a1[] = "--config";
+    std::string cfg = p;
+    char* args[] = {arg0, a1, cfg.data()};
+
+    AppConfig c = AppConfig::load(3, args);
+    EXPECT_EQ(c.storage.write_buffer_size, 16777216u);
+    EXPECT_EQ(c.storage.max_write_buffer_number, 5);
+    EXPECT_EQ(c.storage.arena_block_size, 32768u);
+
+    setenv("VOTERPOOL_STORAGE_ARENA_BLOCK_SIZE", "131072", 1);
+    AppConfig fromEnv = AppConfig::load(3, args);
+    EXPECT_EQ(fromEnv.storage.arena_block_size, 131072u) << "окружение перекрывает config.yaml";
+    unsetenv("VOTERPOOL_STORAGE_ARENA_BLOCK_SIZE");
+    fs::remove(p);
+}
+
+TEST(Config, InvalidArenaBlockSizeIsFatal) {
+    AppConfig c;
+    c.storage.arena_block_size = 0;
+    EXPECT_THROW(c.validate(), ConfigError);
+    c.storage.arena_block_size = 4095;
+    EXPECT_THROW(c.validate(), ConfigError);
+    c.storage.arena_block_size = c.storage.write_buffer_size;
+    EXPECT_THROW(c.validate(), ConfigError);
+    c.storage.arena_block_size = c.storage.write_buffer_size + 1;
+    EXPECT_THROW(c.validate(), ConfigError);
+    c.storage.arena_block_size = 4096;
+    EXPECT_NO_THROW(c.validate());
 }

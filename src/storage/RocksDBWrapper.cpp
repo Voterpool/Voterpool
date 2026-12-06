@@ -66,8 +66,6 @@ bool RocksDBWrapper::open() {
     rocksdb::Options opts;
     opts.create_if_missing = true;
     opts.max_open_files = cfg_.max_open_files;
-    opts.write_buffer_size = cfg_.write_buffer_size;
-    opts.max_write_buffer_number = cfg_.max_write_buffer_number;
     if (cfg_.log_level == "DEBUG") opts.info_log_level = rocksdb::InfoLogLevel::DEBUG_LEVEL;
     else if (cfg_.log_level == "INFO") opts.info_log_level = rocksdb::InfoLogLevel::INFO_LEVEL;
     else if (cfg_.log_level == "ERROR") opts.info_log_level = rocksdb::InfoLogLevel::ERROR_LEVEL;
@@ -80,18 +78,19 @@ bool RocksDBWrapper::open() {
     rocksdb::Status listStatus = rocksdb::DB::ListColumnFamilies(opts, dir_, &existing);
     bool fresh = existing.empty();
 
+    const rocksdb::ColumnFamilyOptions cfOptions = columnFamilyOptions();
     std::vector<rocksdb::ColumnFamilyDescriptor> descriptors;
     if (!fresh) {
         for (const char* name : kCfNames) {
             for (const auto& e : existing) {
                 if (e == name) {
-                    descriptors.emplace_back(name, rocksdb::ColumnFamilyOptions());
+                    descriptors.emplace_back(name, cfOptions);
                     break;
                 }
             }
         }
     } else {
-        descriptors.emplace_back("default", rocksdb::ColumnFamilyOptions());
+        descriptors.emplace_back("default", cfOptions);
     }
 
     std::vector<rocksdb::ColumnFamilyHandle*> opened;
@@ -114,7 +113,7 @@ bool RocksDBWrapper::open() {
     for (size_t i = 1; i < sizeof(kCfNames) / sizeof(kCfNames[0]); ++i) {
         if (handles_[i] == nullptr) {
             rocksdb::ColumnFamilyHandle* h = nullptr;
-            st = db_->CreateColumnFamily(rocksdb::ColumnFamilyOptions(), kCfNames[i], &h);
+            st = db_->CreateColumnFamily(columnFamilyOptions(), kCfNames[i], &h);
             if (!st.ok()) {
                 createdAll = false;
                 break;
@@ -128,6 +127,14 @@ bool RocksDBWrapper::open() {
     }
     MetricsRegistry::instance().setGauge("voterpool_db_healthy", {}, 1);
     return true;
+}
+
+rocksdb::ColumnFamilyOptions RocksDBWrapper::columnFamilyOptions() const {
+    rocksdb::ColumnFamilyOptions cf;
+    cf.write_buffer_size = cfg_.write_buffer_size;
+    cf.max_write_buffer_number = cfg_.max_write_buffer_number;
+    cf.arena_block_size = cfg_.arena_block_size;
+    return cf;
 }
 
 void RocksDBWrapper::close() {

@@ -5,6 +5,8 @@
 #include "storage/Codec.h"
 #include "storage/RocksDBWrapper.h"
 
+#include <atomic>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -26,11 +28,14 @@ public:
     void removeActiveIndex(rocksdb::WriteBatch& batch, const Proposal& p);
     void addLookup(rocksdb::WriteBatch& batch, const Proposal& p);
     std::string lookupOrg(const std::string& proposalId);
-    std::int64_t countActiveGauge();
+    std::int64_t countActiveGauge() const { return activeCount_.load(std::memory_order_relaxed); }
+    void adjustActiveCount(std::int64_t delta) { activeCount_.fetch_add(delta, std::memory_order_relaxed); }
+    std::int64_t recountActive();
 
 private:
     RocksDBWrapper& db_;
     IClock& clock_;
+    std::atomic<std::int64_t> activeCount_{0};
 };
 
 }  // namespace voterpool

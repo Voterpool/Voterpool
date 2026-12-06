@@ -1,3 +1,4 @@
+#include "core/Memory.h"
 #include "core/Metrics.h"
 #include "storage/RocksDBWrapper.h"
 #include "tests/common/Harness.h"
@@ -34,6 +35,8 @@ TEST(MetricsExposition, HelpPrintedBeforeTypeForEveryFamily) {
         "voterpool_db_healthy",
         "voterpool_mcp_requests_total",
         "voterpool_orgs_active",
+        "voterpool_lock_registry_entries",
+        "voterpool_process_resident_memory_bytes",
         "voterpool_proposals_closed_total",
         "voterpool_sse_connections",
         "voterpool_ttl_scans_total",
@@ -123,4 +126,57 @@ TEST(MetricsExposition, RocksdbFamiliesExposedWithoutLabels) {
             << name << " value must be non-negative";
     }
     db.close();
+}
+
+TEST(MetricsExposition, MemoryGaugesExposedWithoutLabels) {
+    MetricsRegistry::instance().resetForTests();
+    MetricsRegistry::instance().registerDefaults();
+    MetricsRegistry::instance().setGauge("voterpool_process_resident_memory_bytes", {},
+                                         static_cast<std::int64_t>(Memory::residentMemoryBytes()));
+    MetricsRegistry::instance().setGauge("voterpool_lock_registry_entries", {}, 0);
+
+    const std::string out = MetricsRegistry::instance().expose();
+    for (const char* family : {"voterpool_process_resident_memory_bytes", "voterpool_lock_registry_entries"}) {
+        const std::string name(family);
+        const auto help = posOf(out, "# HELP " + name + " ");
+        const auto type = posOf(out, "# TYPE " + name + " gauge\n");
+        ASSERT_NE(help, std::string::npos) << "missing HELP for " << name;
+        ASSERT_NE(type, std::string::npos) << "missing TYPE for " << name;
+        EXPECT_LT(help, type) << "HELP must precede TYPE for " << name;
+        EXPECT_EQ(out.find(name + "{"), std::string::npos) << name << " must be label-free";
+        const auto sample = posOf(out, "\n" + name + " ");
+        ASSERT_NE(sample, std::string::npos) << "missing sample for " << name;
+        const std::size_t valueStart = sample + name.size() + 2;
+        const std::size_t valueEnd = out.find('\n', valueStart);
+        EXPECT_GE(std::stoll(out.substr(valueStart, valueEnd - valueStart)), 0)
+            << name << " value must be non-negative";
+    }
+}
+
+TEST(MetricsExposition, ResidentMemoryIsPositiveOnLinux) {
+    EXPECT_GT(Memory::residentMemoryBytes(), 0u);
+}
+
+TEST(MetricsExposition, SeriesPerFamilyAreCapped) {
+    MetricsRegistry::instance().resetForTests();
+    constexpr int kDistinct = 2000;
+    for (int i = 0; i < kDistinct; ++i) {
+        MetricsRegistry::instance().incCounter("voterpool_test_cardinality_total",
+                                                {{"name", "variant_" + std::to_string(i)}});
+    }
+
+    const std::string out = MetricsRegistry::instance().expose();
+    std::size_t series = 0;
+    std::size_t pos = 0;
+    while ((pos = out.find("voterpool_test_cardinality_total{", pos)) != std::string::npos) {
+        ++series;
+        pos += 10;
+    }
+    EXPECT_LE(series, MetricsRegistry::kMaxSeriesPerMetric + 1)
+        << "сверх предела новые комбинации попадают в серию-переполнение";
+    const std::int64_t overflowed = kDistinct - static_cast<std::int64_t>(MetricsRegistry::kMaxSeriesPerMetric);
+    const std::string needle = "voterpool_test_cardinality_total{overflow=\"true\"} " +
+                               std::to_string(overflowed) + "\n";
+    EXPECT_NE(out.find(needle), std::string::npos)
+        << "переполнение учтено: " << overflowed << " значений в серии overflow";
 }

@@ -178,6 +178,7 @@ ToolDef defCreateProposal() {
             tc.app.proposals->addLookup(batch, p);
             if (!tc.app.db->commit(batch)) return RpcError::internal("Storage write failed");
 
+            tc.app.proposals->adjustActiveCount(1);
             MetricsRegistry::instance().incCounter("voterpool_proposals_created_total");
             MetricsRegistry::instance().setGauge("voterpool_proposals_active", {},
                                                  tc.app.proposals->countActiveGauge());

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -12,6 +13,9 @@ namespace voterpool {
 
 class MetricsRegistry {
 public:
+    static constexpr std::size_t kMaxSeriesPerMetric = 1024;
+    static const std::vector<std::pair<std::string, std::string>>& overflowLabels();
+
     static MetricsRegistry& instance();
 
     void incCounter(const std::string& name, const std::vector<std::pair<std::string, std::string>>& labels = {}, std::int64_t delta = 1);

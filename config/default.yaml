@@ -17,7 +17,8 @@ storage:
   path: "./data/voterpool_db"
   max_open_files: -1
   write_buffer_size: 67108864
-  max_write_buffer_number: 3
+  max_write_buffer_number: 2
+  arena_block_size: 65536
   log_level: "WARN"
 
 auth:

@@ -41,6 +41,7 @@ void AppContext::init(IClock* clockOverride) {
         db->commit(batch);
         spdlog::info("Rebuilt active-proposals index: {} entries", restored);
     }
+    proposals->recountActive();
     hub = std::make_unique<SseHub>();
     orgNames = std::make_unique<OrgNameRegistry>();
     orgNames->load(*db);

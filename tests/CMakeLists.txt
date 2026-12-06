@@ -16,6 +16,7 @@ add_executable(voterpool_unit_tests
     unit/test_wait_registry.cpp
     unit/test_wait_close_tool.cpp
     unit/test_playbook_json.cpp
+    unit/test_sse_hub.cpp
 )
 target_link_libraries(voterpool_unit_tests PRIVATE voterpool_core GTest::gtest_main)
 
@@ -39,6 +40,9 @@ add_executable(voterpool_integration_tests
     integration/test_golden_regression.cpp
     integration/test_config_delta.cpp
     integration/test_metrics_semantics.cpp
+    integration/test_lock_registry_lifetime.cpp
+    integration/test_storage_options.cpp
+    integration/test_active_proposals_gauge.cpp
 )
 target_link_libraries(voterpool_integration_tests PRIVATE voterpool_core GTest::gtest_main)
 
@@ -50,6 +54,7 @@ add_executable(voterpool_e2e_tests
     e2e/test_onboarding_http.cpp
     e2e/test_multi_agent_http.cpp
     e2e/test_transport.cpp
+    e2e/test_metrics_http.cpp
     e2e/E2eEnv.cpp
     common/HttpUtil.cpp
     common/SseClient.cpp

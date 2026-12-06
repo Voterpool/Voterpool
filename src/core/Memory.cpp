@@ -5,6 +5,12 @@
 #include <new>
 #endif
 
+#include <fstream>
+
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
 namespace voterpool::Memory {
 
 bool configure() {
@@ -13,6 +19,20 @@ bool configure() {
     return mallctl("version", nullptr, nullptr, nullptr, 0) == 0;
 #else
     return false;
+#endif
+}
+
+std::uint64_t residentMemoryBytes() {
+#if defined(__linux__)
+    std::ifstream statm("/proc/self/statm");
+    unsigned long long totalPages = 0;
+    unsigned long long residentPages = 0;
+    if (!(statm >> totalPages >> residentPages) || residentPages == 0) return 0;
+    const long pageSize = sysconf(_SC_PAGESIZE);
+    if (pageSize <= 0) return 0;
+    return static_cast<std::uint64_t>(residentPages) * static_cast<std::uint64_t>(pageSize);
+#else
+    return 0;
 #endif
 }
 

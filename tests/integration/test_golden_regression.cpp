@@ -88,6 +88,7 @@ Json::Value runScenario(std::map<std::string, std::string>& idmap) {
     };
 
     auto h = Harness::create();
+    h->app->hub->setRecordingForTests(true);
 
     // Три агента.
     Json::Value a[3];

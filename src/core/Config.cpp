@@ -12,6 +12,8 @@
 namespace voterpool {
 namespace {
 
+constexpr std::uint64_t kMinArenaBlockSize = 4096;
+
 std::string envOr(const char* name, const std::string& fallback) {
     const char* v = std::getenv(name);
     return (v && *v) ? std::string(v) : fallback;
@@ -76,6 +78,7 @@ void applyYaml(AppConfig& c, const YAML::Node& root) {
         if (n["max_open_files"]) c.storage.max_open_files = n["max_open_files"].as<int>();
         if (n["write_buffer_size"]) c.storage.write_buffer_size = n["write_buffer_size"].as<std::uint64_t>();
         if (n["max_write_buffer_number"]) c.storage.max_write_buffer_number = n["max_write_buffer_number"].as<int>();
+        if (n["arena_block_size"]) c.storage.arena_block_size = n["arena_block_size"].as<std::uint64_t>();
         if (n["log_level"]) c.storage.log_level = n["log_level"].as<std::string>();
         if (n["rebuild_index_on_start"]) c.storage.rebuild_index_on_start = n["rebuild_index_on_start"].as<bool>();
     }
@@ -143,6 +146,8 @@ void applyEnv(AppConfig& c) {
                                           static_cast<long long>(c.storage.write_buffer_size)));
     c.storage.max_write_buffer_number =
         static_cast<int>(envInt("VOTERPOOL_STORAGE_MAX_WRITE_BUFFER_NUMBER", c.storage.max_write_buffer_number));
+    c.storage.arena_block_size = static_cast<std::uint64_t>(
+        envInt("VOTERPOOL_STORAGE_ARENA_BLOCK_SIZE", static_cast<long long>(c.storage.arena_block_size)));
     c.storage.log_level = envOr("VOTERPOOL_STORAGE_LOG_LEVEL", c.storage.log_level);
     c.storage.rebuild_index_on_start =
         envBool("VOTERPOOL_STORAGE_REBUILD_INDEX_ON_START", c.storage.rebuild_index_on_start);
@@ -266,6 +271,9 @@ void AppConfig::validate() const {
         throw ConfigError("storage.write_buffer_size must be > 0");
     if (storage.max_write_buffer_number <= 0)
         throw ConfigError("storage.max_write_buffer_number must be > 0");
+    if (storage.arena_block_size < kMinArenaBlockSize || storage.arena_block_size >= storage.write_buffer_size)
+        throw ConfigError("storage.arena_block_size must be >= 4096 and less than storage.write_buffer_size, got " +
+                          std::to_string(storage.arena_block_size));
     if (auth.mode != "NATIVE" && auth.mode != "OIDC")
         throw ConfigError("auth.mode must be NATIVE or OIDC");
     if (auth.mode == "OIDC")

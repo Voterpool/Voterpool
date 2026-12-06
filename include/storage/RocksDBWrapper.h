@@ -73,6 +73,8 @@ public:
     std::function<bool()> beforeCommitHook;
 
 private:
+    rocksdb::ColumnFamilyOptions columnFamilyOptions() const;
+
     StorageConfig cfg_;
     std::string dir_;
     std::unique_ptr<rocksdb::DB> db_;

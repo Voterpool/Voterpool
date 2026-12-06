@@ -63,13 +63,14 @@ std::string ProposalRepository::lookupOrg(const std::string& proposalId) {
     return v.value_or("");
 }
 
-std::int64_t ProposalRepository::countActiveGauge() {
+std::int64_t ProposalRepository::recountActive() {
     std::int64_t n = 0;
     auto it = db_.newIterator("cf_proposals");
     for (it->SeekToFirst(); it->Valid(); it->Next()) {
         auto p = Codec::deserializeProposal(it->value().ToString());
         if (p && p->status == ProposalStatus::ACTIVE) ++n;
     }
+    activeCount_.store(n, std::memory_order_relaxed);
     return n;
 }
 

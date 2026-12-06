@@ -2,13 +2,14 @@
 
 #include "domain/Vote.h"
 
+#include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <atomic>
 
 namespace drogon {
 class HttpResponse;
@@ -21,7 +22,10 @@ namespace voterpool {
 
 class SseHub {
 public:
-    using StreamHolder = std::shared_ptr<drogon::ResponseStreamPtr>;
+    struct StreamSlot {
+        std::shared_ptr<drogon::ResponseStream> stream;
+    };
+    using StreamHolder = std::shared_ptr<StreamSlot>;
 
     void registerStreams(const std::vector<std::string>& orgIds, const std::string& agentId,
                          drogon::ResponseStreamPtr stream);
@@ -29,6 +33,7 @@ public:
     void registerKeepAlive(drogon::ResponseStreamPtr stream);
 
     void deliver(const SseEvent& event);
+    void setRecordingForTests(bool enabled) { recording_.store(enabled, std::memory_order_relaxed); }
     // Тестовый доступ к истории доставки (прецедент dispatchToolForTests).
     std::vector<SseEvent> eventsForTests() const;
     void heartbeat();
@@ -49,13 +54,17 @@ private:
         std::chrono::steady_clock::time_point opened;
     };
 
-    static bool sendFrame(const StreamHolder& holder, const std::string& eventType, const std::string& payloadJson);
-    static bool sendRaw(const StreamHolder& holder, const std::string& raw);
+    bool sendFrame(const StreamHolder& holder, const std::string& eventType, const std::string& payloadJson);
+    bool sendRaw(const StreamHolder& holder, const std::string& raw);
 
+    void retire(const StreamHolder& holder);
     void pruneLocked();
+    size_t connectionCountLocked() const { return allConnections_.size(); }
+    static bool slotAlive(const StreamHolder& holder) { return holder && holder->stream; }
 
     std::mutex mutex_;
     mutable std::mutex recordMutex_;
+    std::atomic<bool> recording_{false};
     std::vector<SseEvent> recordedForTests_;
     std::unordered_map<std::string, std::vector<Subscriber>> byOrg_;
     std::vector<std::pair<uint64_t, Conn>> allConnections_;

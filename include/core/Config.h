@@ -27,7 +27,8 @@ struct StorageConfig {
     std::string path = "./data/voterpool_db";
     int max_open_files = -1;
     std::uint64_t write_buffer_size = 64ull * 1024 * 1024;
-    int max_write_buffer_number = 3;
+    int max_write_buffer_number = 2;
+    std::uint64_t arena_block_size = 64ull * 1024;
     std::string log_level = "WARN";
     bool rebuild_index_on_start = false;
 };

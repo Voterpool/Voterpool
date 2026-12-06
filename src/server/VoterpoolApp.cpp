@@ -1,5 +1,6 @@
 #include "server/VoterpoolApp.h"
 
+#include "core/Memory.h"
 #include "core/Metrics.h"
 #include "mcp/McpHandler.h"
 #include "storage/SchemaVersion.h"
@@ -141,6 +142,11 @@ void VoterpoolApp::registerRoutes() {
                 ctx_.db->publishStatisticsToRegistry();
                 ctx_.db->publishBucketHistogram();
             }
+            MetricsRegistry::instance().setGauge("voterpool_process_resident_memory_bytes", {},
+                                                 static_cast<std::int64_t>(Memory::residentMemoryBytes()));
+            MetricsRegistry::instance().setGauge(
+                "voterpool_lock_registry_entries", {},
+                static_cast<std::int64_t>(ctx_.locks.size() + ctx_.orgLocks.size()));
             auto resp = drogon::HttpResponse::newHttpResponse();
             resp->setStatusCode(drogon::k200OK);
             resp->setContentTypeString("text/plain; version=0.0.4");

@@ -302,6 +302,7 @@ Result<VoteReceipt> ConsensusEngine::castVote(const std::string& agentId, const 
         d_.orgNames->rename(p.org_id, p.action->new_name);
     }
 
+    if (closed.closed) d_.proposals->adjustActiveCount(-1);
     MetricsRegistry::instance().incCounter("voterpool_votes_cast_total", {{"decision", toString(decision)}});
     MetricsRegistry::instance().setGauge("voterpool_proposals_active", {}, d_.proposals->countActiveGauge());
 
@@ -383,6 +384,7 @@ bool ConsensusEngine::closeProposalByTimer(const std::string& orgId, const std::
     }
 
     if (info.closed) {
+        d_.proposals->adjustActiveCount(-1);
         MetricsRegistry::instance().incCounter("voterpool_proposals_closed_total", {{"final_status", toString(info.status)}});
         MetricsRegistry::instance().setGauge("voterpool_proposals_active", {}, d_.proposals->countActiveGauge());
         emitClosed(p, info);
@@ -498,6 +500,7 @@ Result<DissolveOutcome> ConsensusEngine::dissolveOrganization(const std::string&
             d_.audit->append(batch, orgId, ae);
 
             if (!d_.db->commit(batch)) return RpcError::internal("Storage write failed");
+            d_.proposals->adjustActiveCount(-static_cast<std::int64_t>(closedIds.size()));
 
             if (d_.orgNames) d_.orgNames->erase(orgId);
 
@@ -545,6 +548,7 @@ Result<DissolveOutcome> ConsensusEngine::dissolveOrganization(const std::string&
         if (closedIds.empty()) continue;
 
         if (!d_.db->commit(batch)) break;  // TTL-воркер доработает остаток
+        d_.proposals->adjustActiveCount(-static_cast<std::int64_t>(closedIds.size()));
         for (const auto& id : closedIds) {
             d_.locks->forget(id);
             if (d_.waits) d_.waits->notifyClosed(id);

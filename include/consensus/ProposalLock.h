@@ -1,9 +1,11 @@
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 
 namespace voterpool {
 
@@ -31,25 +33,42 @@ public:
     class Guard {
     public:
         Guard() = default;
-        explicit Guard(std::shared_ptr<std::mutex> m) : m_(std::move(m)) {
-            if (m_) m_->lock();
-        }
-        ~Guard() {
-            if (m_) m_->unlock();
-        }
         Guard(const Guard&) = delete;
         Guard& operator=(const Guard&) = delete;
-        Guard(Guard&& o) noexcept : m_(std::move(o.m_)) { o.m_.reset(); }
+        Guard(Guard&& o) noexcept
+            : reg_(std::exchange(o.reg_, nullptr)),
+              key_(std::move(o.key_)),
+              m_(std::move(o.m_)) {}
         Guard& operator=(Guard&& o) noexcept {
             if (this != &o) {
-                if (m_) m_->unlock();
+                release();
+                reg_ = std::exchange(o.reg_, nullptr);
+                key_ = std::move(o.key_);
                 m_ = std::move(o.m_);
-                o.m_.reset();
             }
             return *this;
         }
+        ~Guard() { release(); }
 
     private:
+        friend class KeyedMutexRegistry;
+        Guard(KeyedMutexRegistry* reg, std::string key, std::shared_ptr<std::mutex> m)
+            : reg_(reg), key_(std::move(key)), m_(std::move(m)) {
+            if (!m_) return;
+            try {
+                m_->lock();
+            } catch (...) {
+                std::lock_guard lock(reg_->mapMutex_);
+                reg_->retireLocked(key_, *m_);
+                m_.reset();
+                throw;
+            }
+        }
+
+        void release() noexcept;
+
+        KeyedMutexRegistry* reg_ = nullptr;
+        std::string key_;
         std::shared_ptr<std::mutex> m_;
     };
 
@@ -61,7 +80,7 @@ public:
             if (!slot) slot = std::make_shared<std::mutex>();
             entry = slot;
         }
-        return Guard(entry);
+        return Guard(this, key, std::move(entry));
     }
 
     // Удаляет запись реестра. Живые Guard'ы удерживают мьютекс через
@@ -71,10 +90,31 @@ public:
         locks_.erase(key);
     }
 
+    std::size_t size() const {
+        std::lock_guard lock(mapMutex_);
+        return locks_.size();
+    }
+
 private:
-    std::mutex mapMutex_;
+    void retireLocked(const std::string& key, const std::mutex& held) {
+        auto it = locks_.find(key);
+        if (it == locks_.end()) return;
+        if (it->second.get() != &held) return;
+        if (it->second.use_count() > 2) return;
+        locks_.erase(it);
+    }
+
+    mutable std::mutex mapMutex_;
     std::map<std::string, std::shared_ptr<std::mutex>> locks_;
 };
+
+inline void KeyedMutexRegistry::Guard::release() noexcept {
+    if (!m_) return;
+    std::lock_guard lock(reg_->mapMutex_);
+    reg_->retireLocked(key_, *m_);
+    m_->unlock();
+    m_.reset();
+}
 
 using ProposalLockRegistry = KeyedMutexRegistry;
 

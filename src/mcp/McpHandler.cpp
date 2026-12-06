@@ -238,11 +238,22 @@ ClientMeta extractClientMeta(const Json::Value& root) {
     return meta;
 }
 
+constexpr const char* kUnknownToolLabel = "_unknown";
+
+std::string metricToolLabel(const std::string& name) {
+    const auto& cat = catalog();
+    const bool known = std::any_of(cat.begin(), cat.end(),
+                                   [&](const ToolDef& d) { return name == d.name; });
+    return known ? name : std::string(kUnknownToolLabel);
+}
+
 void recordRequestMetrics(const std::string& method, const std::string& name, bool ok,
-                          RequestLogContext logCtx) {
+                          RequestLogContext logCtx, const std::string& metricName = std::string()) {
     MetricsRegistry::instance().incCounter(
         "voterpool_mcp_requests_total",
-        {{"method", method}, {"name", name}, {"outcome", ok ? "ok" : "error"}});
+        {{"method", method},
+         {"name", metricName.empty() ? name : metricName},
+         {"outcome", ok ? "ok" : "error"}});
     logCtx.method = method;
     logCtx.tool = name;
     logCtx.ok = ok;
@@ -536,6 +547,7 @@ void handleMcpPost(AppContext& app, const drogon::HttpRequestPtr& req,
         const ClientMeta metaCopy = clientMeta;
         const std::optional<AgentContext> ctxCopy =
             agent ? std::optional<AgentContext>(*agent) : std::nullopt;
+        const std::string toolLabel = metricToolLabel(toolName);
         DispatchPool::get().ensureStarted(
             app.config.mcp.worker_pool_size > 0
                 ? static_cast<std::size_t>(app.config.mcp.worker_pool_size)
@@ -550,7 +562,7 @@ void handleMcpPost(AppContext& app, const drogon::HttpRequestPtr& req,
                 c.agentId = agentIdCopy;
                 c.t0 = t1;
                 c.client = metaCopy;
-                recordRequestMetrics(modeA ? "tools/call" : "direct", toolName, result.ok(), c);
+                recordRequestMetrics(modeA ? "tools/call" : "direct", toolName, result.ok(), c, toolLabel);
             }
             if (!result.ok()) {
                 callback(respondError(id, result.error()));
@@ -565,7 +577,7 @@ void handleMcpPost(AppContext& app, const drogon::HttpRequestPtr& req,
     }
 
     recordErrorMetric(kErrMethodNotFound);
-    recordRequestMetrics("direct", method, false, makeLogCtx(false, kErrMethodNotFound));
+    recordRequestMetrics("direct", method, false, makeLogCtx(false, kErrMethodNotFound), kUnknownToolLabel);
     callback(jsonResponse(errorBody(id, kErrMethodNotFound, "Method not found", Json::Value()), drogon::k200OK));
 
     MetricsRegistry::instance().observe(

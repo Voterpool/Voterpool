@@ -1,5 +1,7 @@
 #include "core/Metrics.h"
 
+#include <spdlog/spdlog.h>
+
 #include <algorithm>
 #include <sstream>
 
@@ -26,6 +28,8 @@ const MetricCatalogEntry kCatalog[] = {
     {"voterpool_orgs_active", "gauge", "ACTIVE organizations"},
     {"voterpool_orgs_dissolved_total", "counter", "Organization dissolutions"},
     {"voterpool_proposals_active", "gauge", "Active proposals"},
+    {"voterpool_lock_registry_entries", "gauge", "Entries held in proposal and organization lock registries"},
+    {"voterpool_process_resident_memory_bytes", "gauge", "Resident set size of the process in bytes"},
     {"voterpool_proposals_closed_total", "counter", "Closed proposals by final status"},
     {"voterpool_proposals_created_total", "counter", "Created proposals"},
     {"voterpool_rpc_errors_total", "counter", "RPC errors by JSON-RPC error code"},
@@ -69,6 +73,11 @@ std::string metricType(const std::string& name, const std::string& fallback) {
 MetricsRegistry& MetricsRegistry::instance() {
     static MetricsRegistry inst;
     return inst;
+}
+
+const std::vector<std::pair<std::string, std::string>>& MetricsRegistry::overflowLabels() {
+    static const std::vector<std::pair<std::string, std::string>> kOverflow{{"overflow", "true"}};
+    return kOverflow;
 }
 
 std::string MetricsRegistry::labelKey(const std::vector<std::pair<std::string, std::string>>& labels) {
@@ -119,6 +128,24 @@ std::shared_ptr<MetricsRegistry::Series> MetricsRegistry::seriesFor(MetricDef& m
     std::lock_guard lock(m.mutex);
     auto it = m.series.find(key);
     if (it != m.series.end()) return it->second;
+
+    if (m.series.size() >= kMaxSeriesPerMetric) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true)) {
+            spdlog::warn("Metrics series cap reached ({} per family); new label combinations are "
+                         "counted in the overflow series",
+                         kMaxSeriesPerMetric);
+        }
+        const auto& over = overflowLabels();
+        std::string overflowKey = labelKey(over);
+        auto oit = m.series.find(overflowKey);
+        if (oit != m.series.end()) return oit->second;
+        auto s = std::make_shared<Series>();
+        s->labels = over;
+        m.series.emplace(std::move(overflowKey), s);
+        return s;
+    }
+
     auto s = std::make_shared<Series>();
     s->labels = labels;
     m.series.emplace(key, s);
