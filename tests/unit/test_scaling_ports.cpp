@@ -7,12 +7,15 @@
 #include "scaling/local_impls.h"
 
 #include "common/Harness.h"
+#include "storage/Keys.h"
 
 #include <gtest/gtest.h>
 #include <rocksdb/write_batch.h>
 
 #include <drogon/drogon.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <set>
@@ -47,7 +50,6 @@ public:
     }
     void indexOrg(const std::string& id, const std::string& nameLowered) override {
         names_[id] = nameLowered;
-        feed_.push_back(id);
     }
     void renameOrg(const std::string& id, const std::string& n) override { names_[id] = n; }
     void eraseOrg(const std::string& id) override { erased_.insert(id); }
@@ -55,11 +57,36 @@ public:
     void addTag(const std::string& t, const std::string& id) { tags_[t].insert(id); }
     std::set<std::string> scanCategory(const std::string& c) override { return cats_[c]; }
     void addCategory(const std::string& c, const std::string& id) { cats_[c].insert(id); }
-    std::vector<std::string> scanFeedActive() override {
-        std::vector<std::string> out;
-        for (const auto& id : feed_)
-            if (!erased_.count(id)) out.push_back(id);
-        return out;
+    scaling::FeedPage feedPageAfter(const scaling::FeedQuery& query,
+                                    const std::optional<scaling::FeedCursor>& cursor,
+                                    std::int64_t limit) override {
+        std::vector<std::string> order;
+        for (const auto& [id, rev] : revs_) {
+            (void)rev;
+            order.push_back(id);
+        }
+        std::sort(order.begin(), order.end(), [this](const std::string& a, const std::string& b) {
+            return revs_[a] != revs_[b] ? revs_[a] < revs_[b] : a < b;
+        });
+        scaling::FeedPage page;
+        for (const auto& id : order) {
+            if (erased_.count(id)) continue;
+            if (query.hasCandidates && !query.candidates.count(id)) continue;
+            if (query.type && types_[id] != *query.type) continue;
+            const std::int64_t rev = revs_[id];
+            const bool after =
+                !cursor || rev > cursor->revTs || (rev == cursor->revTs && id > cursor->orgId);
+            if (!after) continue;
+            if (static_cast<std::int64_t>(page.orgIds.size()) == limit) break;
+            page.orgIds.push_back(id);
+            page.next = scaling::FeedCursor{rev, id};
+        }
+        if (static_cast<std::int64_t>(page.orgIds.size()) != limit) page.next = std::nullopt;
+        return page;
+    }
+    void seedFeed(const std::string& id, std::int64_t createdAtSec, OrgType type = OrgType::OPEN) {
+        revs_[id] = Keys::reverseTs(createdAtSec);
+        types_[id] = type;
     }
     std::optional<std::string> resolveProposal(const std::string& pid) override {
         auto it = lookups_.find(pid);
@@ -73,7 +100,8 @@ private:
     std::set<std::string> erased_;
     std::map<std::string, std::set<std::string>> tags_;
     std::map<std::string, std::set<std::string>> cats_;
-    std::vector<std::string> feed_;
+    std::map<std::string, std::int64_t> revs_;
+    std::map<std::string, OrgType> types_;
     std::map<std::string, std::string> lookups_;
 };
 
@@ -165,10 +193,28 @@ struct Backends {
         b->idn = b->harness->app->identity.get();
         return b;
     }
+
+    void seedFeed(const std::string& orgId, std::int64_t createdAtSec, OrgType type) {
+        if (fakeDir) {
+            fakeDir->seedFeed(orgId, createdAtSec, type);
+            return;
+        }
+        Organization org;
+        org.org_id = orgId;
+        org.name = orgId;
+        org.type = type;
+        org.created_at = createdAtSec;
+        org.updated_at = createdAtSec;
+        rocksdb::WriteBatch batch;
+        harness->app->orgs->put(batch, org);
+        harness->app->indexes->addFeedActive(batch, org);
+        EXPECT_TRUE(harness->app->db->commit(batch));
+    }
 };
 
 // Сценарий каталога: идентичные результаты на обоих бэкендах.
-void runDirectoryScenario(IDirectory& d, FakeDirectory* fake) {
+void runDirectoryScenario(Backends& b) {
+    IDirectory& d = *b.dir;
     d.indexOrg("org-aaa", "alpha research");
     d.indexOrg("org-bbb", "beta labs");
     d.renameOrg("org-aaa", "alpha institute");
@@ -181,12 +227,43 @@ void runDirectoryScenario(IDirectory& d, FakeDirectory* fake) {
     EXPECT_TRUE(d.matchName("beta").empty());
 
     // Теги/категории/лента — фейку данные кладёт тест напрямую.
-    if (fake) {
-        fake->indexOrg("org-t1", "taggy one");
-        fake->addTag("ai", "org-t1");
-        fake->addCategory("research", "org-t1");
-        fake->addLookup("prop-1", "org-t1");
+    if (b.fakeDir) {
+        b.fakeDir->indexOrg("org-t1", "taggy one");
+        b.fakeDir->addTag("ai", "org-t1");
+        b.fakeDir->addCategory("research", "org-t1");
+        b.fakeDir->addLookup("prop-1", "org-t1");
     }
+
+    b.seedFeed("org-feed-1", 1700000100, OrgType::OPEN);
+    b.seedFeed("org-feed-2", 1700000300, OrgType::CLOSED);
+    b.seedFeed("org-feed-3", 1700000200, OrgType::OPEN);
+
+    const scaling::FeedPage first = d.feedPageAfter(scaling::FeedQuery{}, std::nullopt, 2);
+    EXPECT_EQ(first.orgIds, (std::vector<std::string>{"org-feed-2", "org-feed-3"}));
+    ASSERT_TRUE(first.next.has_value());
+    EXPECT_EQ(first.next->revTs, Keys::reverseTs(1700000200));
+    EXPECT_EQ(first.next->orgId, "org-feed-3");
+    const scaling::FeedPage last = d.feedPageAfter(scaling::FeedQuery{}, first.next, 2);
+    EXPECT_EQ(last.orgIds, (std::vector<std::string>{"org-feed-1"}));
+    EXPECT_FALSE(last.next.has_value());
+
+    scaling::FeedQuery closed;
+    closed.type = OrgType::CLOSED;
+    EXPECT_EQ(d.feedPageAfter(closed, std::nullopt, 10).orgIds, (std::vector<std::string>{"org-feed-2"}));
+
+    scaling::FeedQuery openCandidates;
+    openCandidates.candidates = {"org-feed-1", "org-feed-2", "org-feed-3", "org-absent"};
+    openCandidates.hasCandidates = true;
+    openCandidates.type = OrgType::OPEN;
+    const scaling::FeedPage head = d.feedPageAfter(openCandidates, std::nullopt, 1);
+    EXPECT_EQ(head.orgIds, (std::vector<std::string>{"org-feed-3"}));
+    ASSERT_TRUE(head.next.has_value());
+    const scaling::FeedPage tail = d.feedPageAfter(openCandidates, head.next, 1);
+    EXPECT_EQ(tail.orgIds, (std::vector<std::string>{"org-feed-1"}));
+    ASSERT_TRUE(tail.next.has_value());
+    const scaling::FeedPage none = d.feedPageAfter(openCandidates, tail.next, 1);
+    EXPECT_TRUE(none.orgIds.empty());
+    EXPECT_FALSE(none.next.has_value());
 }
 
 // Сценарий identity: регистрация, профиль, связи, токены.
@@ -225,10 +302,10 @@ void runIdentityScenario(IIdentity& x, const std::function<void(rocksdb::WriteBa
 
 TEST(ScalingPortsContract, DirectoryScenarioLocalAndFakeAgree) {
     auto local = Backends::create(false);
-    runDirectoryScenario(*local->dir, nullptr);
+    runDirectoryScenario(*local);
 
     auto fake = Backends::create(true);
-    runDirectoryScenario(*fake->dir, fake->fakeDir.get());
+    runDirectoryScenario(*fake);
 }
 
 TEST(ScalingPortsContract, IdentityScenarioLocalAndFakeAgree) {

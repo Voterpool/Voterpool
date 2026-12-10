@@ -1,5 +1,8 @@
 #include "mcp/tools/ToolHelpers.h"
 
+#include "mcp/tools/Pagination.h"
+
+#include <optional>
 #include <set>
 
 namespace voterpool::mcp {
@@ -11,22 +14,19 @@ ToolDef defSearchOrganizations() {
         [] {
             return schemaObject({{"query", schemaString(
                 "Case-insensitive substring of the organization name, e.g. \"governance lab\"")},
-                                 {"tags", schemaArrayOf("string",
-                     "Keywords AND-combined; matching is case-sensitive-normalized to lowercase at creation")},
-                                 {"category", schemaString("Category keyword filter")},
-                                 {"type", schemaEnumOf({"OPEN", "CLOSED"},
-                     "Case-sensitive filter by join policy")},
-                                 {"cursor", schemaString("Opaque next_cursor from the previous page; do not construct manually")},
-                                 {"limit", schemaInteger("Page size in [1;100], default 50")}},
-                                {});
+                                  {"tags", schemaArrayOf("string",
+                    "Keywords AND-combined; matching is case-sensitive-normalized to lowercase at creation")},
+                                  {"category", schemaString("Category keyword filter")},
+                                  {"type", schemaEnumOf({"OPEN", "CLOSED"},
+                    "Case-sensitive filter by join policy")},
+                                  {"cursor", schemaString("Opaque next_cursor from the previous page; do not construct manually")},
+                                  {"limit", schemaInteger("Page size in [1;100], default 50")}},
+                                 {});
         },
         [](ToolContext& tc, const Json::Value& args) -> Result<Json::Value> {
-            std::int64_t limit = 50;
-            if (args.isMember("limit")) {
-                if (!args["limit"].isIntegral()) return RpcError::invalidParams("limit must be an integer");
-                limit = args["limit"].asInt64();
-                if (limit < 1 || limit > 100) return RpcError::invalidParams("limit must be in [1;100]");
-            }
+            const Result<std::int64_t> pageLimit = parsePageLimit(args);
+            if (!pageLimit.ok()) return pageLimit.error();
+            const std::int64_t limit = pageLimit.value();
             std::string query, category, typeFilter, cursor;
             std::vector<std::string> tags;
             if (args.isMember("query")) {
@@ -103,19 +103,22 @@ ToolDef defSearchOrganizations() {
                     return RpcError::invalidParams("Invalid cursor");
                 }
             }
+            std::optional<scaling::FeedCursor> feedCursor;
+            if (!cursor.empty()) feedCursor = scaling::FeedCursor{cursorRev, cursorOrg};
+
+            scaling::FeedQuery feedQuery;
+            feedQuery.candidates = std::move(candidates);
+            feedQuery.hasCandidates = haveCandidateSet;
+            if (!typeFilter.empty()) {
+                feedQuery.type = typeFilter == "OPEN" ? OrgType::OPEN : OrgType::CLOSED;
+            }
+            const scaling::FeedPage page =
+                tc.app.directory->feedPageAfter(feedQuery, feedCursor, limit);
 
             Json::Value items(Json::arrayValue);
-            std::string nextCursor;
-            for (const auto& orgId : tc.app.directory->scanFeedActive()) {
-                if (cursorRev >= 0) {
-                    auto orgOpt = tc.app.orgs->get(orgId);
-                    std::int64_t rev = orgOpt ? Keys::reverseTs(orgOpt->created_at) : -1;
-                    if (rev < cursorRev || (rev == cursorRev && orgId <= cursorOrg)) continue;
-                }
-                if (haveCandidateSet && !candidates.count(orgId)) continue;
+            for (const auto& orgId : page.orgIds) {
                 auto orgOpt = tc.app.orgs->get(orgId);
                 if (!orgOpt || orgOpt->status != OrgStatus::ACTIVE) continue;
-                if (!typeFilter.empty() && toString(orgOpt->type) != typeFilter) continue;
 
                 Json::Value item;
                 item["org_id"] = orgOpt->org_id;
@@ -128,17 +131,13 @@ ToolDef defSearchOrganizations() {
                 item["consensus_model"] = toString(orgOpt->config.consensus_model);
                 item["created_at"] = static_cast<Json::Int64>(orgOpt->created_at);
                 items.append(item);
-
-                if (static_cast<std::int64_t>(items.size()) >= limit) {
-                    std::int64_t revLast = Keys::reverseTs(orgOpt->created_at);
-                    nextCursor = std::to_string(revLast) + ":" + orgId;
-                    break;
-                }
             }
 
             Json::Value out;
             out["items"] = std::move(items);
-            out["next_cursor"] = nextCursor;
+            out["next_cursor"] = page.next
+                                     ? std::to_string(page.next->revTs) + ":" + page.next->orgId
+                                     : std::string();
             return out;
         }};
 }

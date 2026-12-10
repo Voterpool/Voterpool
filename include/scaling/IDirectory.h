@@ -5,12 +5,31 @@
 // вторичные индексы тегов/категорий, лента ACTIVE и резолв
 // proposal→organization. Реализации: scaling::LocalDirectory.
 
+#include "domain/Enums.h"
+
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace voterpool::scaling {
+
+struct FeedCursor {
+    std::int64_t revTs = 0;
+    std::string orgId;
+};
+
+struct FeedQuery {
+    std::set<std::string> candidates;
+    bool hasCandidates = false;
+    std::optional<OrgType> type;
+};
+
+struct FeedPage {
+    std::vector<std::string> orgIds;
+    std::optional<FeedCursor> next;
+};
 
 class IDirectory {
 public:
@@ -30,8 +49,8 @@ public:
     virtual std::set<std::string> scanTag(const std::string& tagLowered) = 0;
     virtual std::set<std::string> scanCategory(const std::string& categoryLowered) = 0;
 
-    // Лента ACTIVE-организаций в порядке убывания created_at.
-    virtual std::vector<std::string> scanFeedActive() = 0;
+    virtual FeedPage feedPageAfter(const FeedQuery& query, const std::optional<FeedCursor>& cursor,
+                                   std::int64_t limit) = 0;
 
     // Резолв proposal_id → org_id (индекс proposal_lookup); неизвестный id → nullopt.
     virtual std::optional<std::string> resolveProposal(const std::string& proposalId) = 0;

@@ -1,0 +1,12 @@
+ПОСЛЕ (слияние бакетов + прямой путь кандидатов)
+Горячий путь: voterpool_hot_path_bench <label> 500, Release (/tmp/opencode/build-rel, jemalloc ON), aarch64, 10 cores, медиана из 5 прогонов.
+search_first_page / search_deep_page: каталог 10 000 организаций по всем бакетам, limit 50, без фильтров; глубокая страница - 50 самых старых организаций.
+
+operation                   p50_ms    p99_ms   p50 per run (ms)
+search_organizations         0.033     0.050   0.035, 0.033, 0.033, 0.033, 0.033
+get_agent                    0.062     0.079   0.066, 0.068, 0.062, 0.061, 0.060
+get_proposal                 0.025     0.038   0.027, 0.026, 0.025, 0.025, 0.025
+cast_vote_duplicate          0.025     0.038   0.027, 0.025, 0.025, 0.025, 0.025
+ttl_tick_noop                0.058     0.081   0.070, 0.058, 0.066, 0.057, 0.054
+search_first_page            1.255     1.535   1.288, 1.262, 1.245, 1.252, 1.255
+search_deep_page             1.227     1.523   1.254, 1.234, 1.220, 1.221, 1.227

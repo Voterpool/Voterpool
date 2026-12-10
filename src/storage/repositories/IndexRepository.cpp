@@ -1,8 +1,7 @@
 #include "storage/repositories/IndexRepository.h"
 
+#include "storage/BucketMerge.h"
 #include "storage/Keys.h"
-
-#include <algorithm>
 
 namespace voterpool {
 
@@ -38,36 +37,30 @@ void IndexRepository::moveFeedToDissolved(rocksdb::WriteBatch& batch, const Orga
     db_.put(batch, "cf_indexes", Keys::orgFeed("DISSOLVED", org.created_at, org.org_id), "");
 }
 
-std::vector<std::string> IndexRepository::scanFeedActive() {
-    // Мульти-бакетный скан (docs/16 §3.2): собираем записи всех K префиксов
-    // и восстанавливаем ГЛОБАЛЬНЫЙ порядок ленты по rev-таймстампу
-    // (rev asc == created_at desc — как в legacy-раскладке).
-    struct FeedEntry {
-        std::int64_t rev;
-        std::string orgId;
-    };
-    std::vector<FeedEntry> entries;
-    auto it = db_.newIterator("cf_indexes");
+std::vector<FeedEntry> IndexRepository::scanFeedActiveAfter(
+    const std::string& cursorTail, std::int64_t limit,
+    const std::function<bool(const std::string& orgId)>& admit) {
+    std::vector<BucketMergeScan::Range> ranges;
+    ranges.reserve(static_cast<std::size_t>(Keys::kBucketCount));
     for (int b = 0; b < Keys::kBucketCount; ++b) {
         const std::string prefix = Keys::orgFeedActivePrefixIn(b);
-        for (it->Seek(prefix); it->Valid(); it->Next()) {
-            std::string k = it->key().ToString();
-            if (k.rfind(prefix, 0) != 0) break;
-            const std::size_t revStart = prefix.size();
-            std::int64_t rev = 0;
-            try {
-                rev = std::stoll(k.substr(revStart, 19));
-            } catch (...) {
-                continue;
-            }
-            entries.push_back({rev, k.substr(revStart + 20)});
-        }
+        ranges.push_back(BucketMergeScan::Range{prefix, prefixEnd(prefix)});
     }
-    std::sort(entries.begin(), entries.end(),
-              [](const FeedEntry& a, const FeedEntry& c) { return a.rev < c.rev; });
-    std::vector<std::string> out;
-    out.reserve(entries.size());
-    for (auto& e : entries) out.push_back(std::move(e.orgId));
+    std::vector<FeedEntry> out;
+    BucketMergeScan scan(db_, "cf_indexes", std::move(ranges), cursorTail);
+    BucketMergeScan::Entry entry;
+    while (static_cast<std::int64_t>(out.size()) < limit && scan.next(entry)) {
+        if (entry.tail.size() <= 20) continue;
+        std::int64_t rev = 0;
+        try {
+            rev = std::stoll(entry.tail.substr(0, 19));
+        } catch (...) {
+            continue;
+        }
+        std::string orgId = entry.tail.substr(20);
+        if (admit && !admit(orgId)) continue;
+        out.push_back(FeedEntry{rev, std::move(orgId)});
+    }
     return out;
 }
 

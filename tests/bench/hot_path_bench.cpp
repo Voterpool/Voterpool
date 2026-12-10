@@ -4,6 +4,9 @@
 #include "core/Config.h"
 #include "mcp/McpHandler.h"
 #include "server/AppContext.h"
+#include "storage/Keys.h"
+
+#include "../common/FeedCatalog.h"
 
 #include <algorithm>
 #include <chrono>
@@ -166,6 +169,45 @@ int main(int argc, char** argv) {
         app.engine->closeExpired(clock.nowSec() + 1000000);
         t1 = std::chrono::steady_clock::now();
         samples[4].ns.push_back(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
+    }
+
+    constexpr std::size_t kCatalogSize = 10000;
+    constexpr std::int64_t kPageLimit = 50;
+    constexpr std::int64_t kCatalogBaseTs = 1600000000;
+    const std::vector<testing::FeedCatalogOrg> catalog =
+        testing::spreadCatalog(kCatalogSize, kCatalogBaseTs);
+    if (!testing::seedFeedCatalog(app, catalog)) {
+        fprintf(stderr, "catalog seed failed\n");
+        return 1;
+    }
+
+    Json::Value firstPageArgs(Json::objectValue);
+    firstPageArgs["limit"] = kPageLimit;
+    Json::Value deepPageArgs = firstPageArgs;
+    deepPageArgs["cursor"] = std::to_string(Keys::reverseTs(kCatalogBaseTs + kPageLimit)) + ":" +
+                             catalog[static_cast<std::size_t>(kPageLimit)].orgId;
+    for (const auto& pageArgs : {firstPageArgs, deepPageArgs}) {
+        auto page = mcp::dispatchToolForTests(app, &c3, "search_organizations", pageArgs);
+        if (!page.ok() || page.value()["items"].size() != static_cast<unsigned>(kPageLimit)) {
+            fprintf(stderr, "catalog page is incomplete\n");
+            return 1;
+        }
+    }
+
+    samples.push_back({"search_first_page", {}});
+    samples.push_back({"search_deep_page", {}});
+    for (int i = 0; i < iterations; ++i) {
+        auto t0 = std::chrono::steady_clock::now();
+        mcp::dispatchToolForTests(app, &c3, "search_organizations", firstPageArgs);
+        auto t1 = std::chrono::steady_clock::now();
+        samples[5].ns.push_back(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
+
+        t0 = std::chrono::steady_clock::now();
+        mcp::dispatchToolForTests(app, &c3, "search_organizations", deepPageArgs);
+        t1 = std::chrono::steady_clock::now();
+        samples[6].ns.push_back(
             std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count());
     }
 

@@ -17,6 +17,8 @@ add_executable(voterpool_unit_tests
     unit/test_wait_close_tool.cpp
     unit/test_playbook_json.cpp
     unit/test_sse_hub.cpp
+    unit/test_bucket_merge.cpp
+    unit/test_pagination.cpp
 )
 target_link_libraries(voterpool_unit_tests PRIVATE voterpool_core GTest::gtest_main)
 
@@ -43,6 +45,8 @@ add_executable(voterpool_integration_tests
     integration/test_lock_registry_lifetime.cpp
     integration/test_storage_options.cpp
     integration/test_active_proposals_gauge.cpp
+    integration/test_bucket_merge.cpp
+    integration/test_search_feed_pages.cpp
 )
 target_link_libraries(voterpool_integration_tests PRIVATE voterpool_core GTest::gtest_main)
 

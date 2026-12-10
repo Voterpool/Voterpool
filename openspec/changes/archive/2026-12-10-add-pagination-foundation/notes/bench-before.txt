@@ -1,0 +1,150 @@
+[2026-12-10 15:20:53.416] [info] Loaded organization name registry: 0 entries
+{
+	"cast_vote_duplicate" : 
+	{
+		"p50_ns" : 25417.0,
+		"p99_ns" : 44833.0
+	},
+	"get_agent" : 
+	{
+		"p50_ns" : 59875.0,
+		"p99_ns" : 103667.0
+	},
+	"get_proposal" : 
+	{
+		"p50_ns" : 25500.0,
+		"p99_ns" : 46750.0
+	},
+	"iterations" : 5000,
+	"label" : "before-pagination-foundation",
+	"search_organizations" : 
+	{
+		"p50_ns" : 90000.0,
+		"p99_ns" : 152958.0
+	},
+	"ttl_tick_noop" : 
+	{
+		"p50_ns" : 64417.0,
+		"p99_ns" : 108501.0
+	}
+}
+[2026-12-10 15:20:54.877] [info] Loaded organization name registry: 0 entries
+{
+	"cast_vote_duplicate" : 
+	{
+		"p50_ns" : 25250.0,
+		"p99_ns" : 38000.0
+	},
+	"get_agent" : 
+	{
+		"p50_ns" : 60750.0,
+		"p99_ns" : 82000.0
+	},
+	"get_proposal" : 
+	{
+		"p50_ns" : 25333.0,
+		"p99_ns" : 39709.0
+	},
+	"iterations" : 5000,
+	"label" : "before-pagination-foundation",
+	"search_organizations" : 
+	{
+		"p50_ns" : 80542.0,
+		"p99_ns" : 104375.0
+	},
+	"ttl_tick_noop" : 
+	{
+		"p50_ns" : 55458.0,
+		"p99_ns" : 74167.0
+	}
+}
+[2026-12-10 15:20:56.261] [info] Loaded organization name registry: 0 entries
+{
+	"cast_vote_duplicate" : 
+	{
+		"p50_ns" : 25250.0,
+		"p99_ns" : 60875.0
+	},
+	"get_agent" : 
+	{
+		"p50_ns" : 57042.0,
+		"p99_ns" : 142667.0
+	},
+	"get_proposal" : 
+	{
+		"p50_ns" : 25334.0,
+		"p99_ns" : 60750.0
+	},
+	"iterations" : 5000,
+	"label" : "before-pagination-foundation",
+	"search_organizations" : 
+	{
+		"p50_ns" : 93250.0,
+		"p99_ns" : 226125.0
+	},
+	"ttl_tick_noop" : 
+	{
+		"p50_ns" : 68250.0,
+		"p99_ns" : 166250.0
+	}
+}
+[2026-12-10 15:20:57.797] [info] Loaded organization name registry: 0 entries
+{
+	"cast_vote_duplicate" : 
+	{
+		"p50_ns" : 25334.0,
+		"p99_ns" : 37292.0
+	},
+	"get_agent" : 
+	{
+		"p50_ns" : 59750.0,
+		"p99_ns" : 78750.0
+	},
+	"get_proposal" : 
+	{
+		"p50_ns" : 25584.0,
+		"p99_ns" : 37583.0
+	},
+	"iterations" : 5000,
+	"label" : "before-pagination-foundation",
+	"search_organizations" : 
+	{
+		"p50_ns" : 85333.0,
+		"p99_ns" : 109958.0
+	},
+	"ttl_tick_noop" : 
+	{
+		"p50_ns" : 60209.0,
+		"p99_ns" : 78875.0
+	}
+}
+[2026-12-10 15:20:59.205] [info] Loaded organization name registry: 0 entries
+{
+	"cast_vote_duplicate" : 
+	{
+		"p50_ns" : 28208.0,
+		"p99_ns" : 40750.0
+	},
+	"get_agent" : 
+	{
+		"p50_ns" : 59417.0,
+		"p99_ns" : 78125.0
+	},
+	"get_proposal" : 
+	{
+		"p50_ns" : 25542.0,
+		"p99_ns" : 37209.0
+	},
+	"iterations" : 5000,
+	"label" : "before-pagination-foundation",
+	"search_organizations" : 
+	{
+		"p50_ns" : 85792.0,
+		"p99_ns" : 109500.0
+	},
+	"ttl_tick_noop" : 
+	{
+		"p50_ns" : 68334.0,
+		"p99_ns" : 88166.0
+	}
+}

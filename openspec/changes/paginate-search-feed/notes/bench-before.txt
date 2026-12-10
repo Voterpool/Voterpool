@@ -1,0 +1,12 @@
+ДО (полная материализация ленты)
+Горячий путь: voterpool_hot_path_bench <label> 500, Release (/tmp/opencode/build-rel, jemalloc ON), aarch64, 10 cores, медиана из 5 прогонов.
+search_first_page / search_deep_page: каталог 10 000 организаций по всем бакетам, limit 50, без фильтров; глубокая страница - 50 самых старых организаций.
+
+operation                   p50_ms    p99_ms   p50 per run (ms)
+search_organizations         0.087     0.127   0.082, 0.101, 0.105, 0.087, 0.076
+get_agent                    0.062     0.100   0.062, 0.059, 0.085, 0.060, 0.066
+get_proposal                 0.025     0.047   0.025, 0.026, 0.025, 0.025, 0.025
+cast_vote_duplicate          0.025     0.040   0.025, 0.025, 0.025, 0.025, 0.025
+ttl_tick_noop                0.064     0.083   0.055, 0.075, 0.079, 0.064, 0.051
+search_first_page            2.456     2.843   2.456, 2.436, 2.461, 2.483, 2.446
+search_deep_page            84.154    93.365   84.998, 83.925, 84.154, 85.285, 83.934

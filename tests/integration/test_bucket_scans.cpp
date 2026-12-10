@@ -13,6 +13,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <vector>
@@ -134,9 +135,22 @@ TEST(BucketScans, BoundaryBucketsAreVisible) {
     auto f = BucketFixture::create();
 
     // Лента ACTIVE: все четыре, порядок created_at DESC (глобальный).
-    auto feed = f.h->app->directory->scanFeedActive();
+    std::vector<std::string> feed;
+    std::set<std::string> feedSet;
+    std::optional<scaling::FeedCursor> cursor;
+    int pages = 0;
+    do {
+        const scaling::FeedPage page =
+            f.h->app->directory->feedPageAfter(scaling::FeedQuery{}, cursor, 2);
+        for (const auto& id : page.orgIds) {
+            EXPECT_TRUE(feedSet.insert(id).second) << id;
+            feed.push_back(id);
+        }
+        cursor = page.next;
+        ++pages;
+    } while (cursor && pages < 10);
     ASSERT_EQ(feed.size(), 4u);
-    std::set<std::string> feedSet(feed.begin(), feed.end());
+    EXPECT_EQ(pages, 3);
     for (const auto& id : f.orgIds) EXPECT_TRUE(feedSet.count(id));
     // Глобальный порядок: по убыванию created_at.
     for (size_t i = 0; i + 1 < feed.size(); ++i) {

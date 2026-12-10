@@ -11,6 +11,8 @@
 #include "storage/repositories/OrgRepository.h"
 #include "storage/repositories/ProposalRepository.h"
 
+#include <cstddef>
+
 namespace voterpool::scaling {
 
 // Локальные имплементации портов поверх существующих репозиториев:
@@ -18,9 +20,13 @@ namespace voterpool::scaling {
 
 class LocalDirectory : public IDirectory {
 public:
+    static constexpr std::size_t kCandidateDirectMax = 1024;
+
     LocalDirectory(OrgNameRegistry& names, IndexRepository& indexes, OrgRepository& orgs,
-                   ProposalRepository& proposals)
-        : names_(names), indexes_(indexes), orgs_(orgs), proposals_(proposals) {}
+                   ProposalRepository& proposals,
+                   std::size_t candidateDirectMax = kCandidateDirectMax)
+        : names_(names), indexes_(indexes), orgs_(orgs), proposals_(proposals),
+          candidateDirectMax_(candidateDirectMax) {}
 
     std::set<std::string> matchName(const std::string& nameLowered) override;
     std::optional<std::string> findActiveByName(const std::string& nameLowered) override;
@@ -29,14 +35,21 @@ public:
     void eraseOrg(const std::string& orgId) override;
     std::set<std::string> scanTag(const std::string& tagLowered) override;
     std::set<std::string> scanCategory(const std::string& categoryLowered) override;
-    std::vector<std::string> scanFeedActive() override;
+    FeedPage feedPageAfter(const FeedQuery& query, const std::optional<FeedCursor>& cursor,
+                           std::int64_t limit) override;
     std::optional<std::string> resolveProposal(const std::string& proposalId) override;
 
 private:
+    FeedPage feedPageFromCandidates(const FeedQuery& query, const std::optional<FeedCursor>& cursor,
+                                    std::int64_t limit);
+    FeedPage feedPageFromFeed(const FeedQuery& query, const std::optional<FeedCursor>& cursor,
+                              std::int64_t limit);
+
     OrgNameRegistry& names_;
     IndexRepository& indexes_;
     OrgRepository& orgs_;       // get() при фильтрации ленты — как в текущем коде
     ProposalRepository& proposals_;  // proposal_lookup → org_id
+    std::size_t candidateDirectMax_;
 };
 
 class LocalIdentity : public IIdentity {

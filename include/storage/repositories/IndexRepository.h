@@ -3,14 +3,16 @@
 #include "domain/Organization.h"
 #include "storage/RocksDBWrapper.h"
 
+#include <cstdint>
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace voterpool {
 
-struct FeedCursor {
-    std::int64_t revTs = -1;
+struct FeedEntry {
+    std::int64_t revTs = 0;
     std::string orgId;
 };
 
@@ -25,7 +27,8 @@ public:
 
     void addFeedActive(rocksdb::WriteBatch& batch, const Organization& org);
     void moveFeedToDissolved(rocksdb::WriteBatch& batch, const Organization& org);
-    std::vector<std::string> scanFeedActive();
+    std::vector<FeedEntry> scanFeedActiveAfter(const std::string& cursorTail, std::int64_t limit,
+                                               const std::function<bool(const std::string& orgId)>& admit);
 
     void setTags(rocksdb::WriteBatch& batch, const Organization& org);
     void removeTags(rocksdb::WriteBatch& batch, const Organization& org);

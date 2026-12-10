@@ -119,8 +119,6 @@ inline std::string orgFeed(const std::string& status, std::int64_t createdSec,
     return scoped(bucketFor(orgId),
                   "org_feed:" + status + ":" + padTs(reverseTs(createdSec)) + ":" + orgId);
 }
-// Пер-бакетный префикс ленты ACTIVE (scanFeedActive обходит все K и
-// восстанавливает глобальный порядок по rev-таймстампу).
 inline std::string orgFeedActivePrefixIn(int bucket) {
     return scoped(bucket, "org_feed:ACTIVE:");
 }

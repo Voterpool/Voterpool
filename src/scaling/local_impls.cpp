@@ -1,10 +1,29 @@
 #include "scaling/local_impls.h"
 
 #include "server/NativeAuthProvider.h"
+#include "storage/Keys.h"
 
 #include <drogon/drogon.h>
 
+#include <algorithm>
+#include <optional>
+#include <vector>
+
 namespace voterpool::scaling {
+
+namespace {
+
+bool admitsOrg(const std::optional<Organization>& org, const FeedQuery& query) {
+    if (!org || org->status != OrgStatus::ACTIVE) return false;
+    if (query.type && org->type != *query.type) return false;
+    return true;
+}
+
+bool followsCursor(const FeedCursor& cursor, const FeedEntry& entry) {
+    return entry.revTs > cursor.revTs || (entry.revTs == cursor.revTs && entry.orgId > cursor.orgId);
+}
+
+}  // namespace
 
 std::set<std::string> LocalDirectory::matchName(const std::string& nameLowered) {
     return names_.matchQuery(nameLowered);
@@ -34,8 +53,56 @@ std::set<std::string> LocalDirectory::scanCategory(const std::string& categoryLo
     return indexes_.scanCategory(categoryLowered);
 }
 
-std::vector<std::string> LocalDirectory::scanFeedActive() {
-    return indexes_.scanFeedActive();
+FeedPage LocalDirectory::feedPageAfter(const FeedQuery& query,
+                                       const std::optional<FeedCursor>& cursor,
+                                       std::int64_t limit) {
+    const bool direct = query.hasCandidates && query.candidates.size() <= candidateDirectMax_;
+    return direct ? feedPageFromCandidates(query, cursor, limit)
+                  : feedPageFromFeed(query, cursor, limit);
+}
+
+FeedPage LocalDirectory::feedPageFromFeed(const FeedQuery& query,
+                                          const std::optional<FeedCursor>& cursor,
+                                          std::int64_t limit) {
+    std::string cursorTail;
+    if (cursor) cursorTail = Keys::padTs(cursor->revTs) + ":" + cursor->orgId;
+    const auto admit = [this, &query](const std::string& orgId) {
+        if (query.hasCandidates && !query.candidates.count(orgId)) return false;
+        return admitsOrg(orgs_.get(orgId), query);
+    };
+    const std::vector<FeedEntry> entries = indexes_.scanFeedActiveAfter(cursorTail, limit, admit);
+
+    FeedPage page;
+    page.orgIds.reserve(entries.size());
+    for (const auto& entry : entries) page.orgIds.push_back(entry.orgId);
+    if (static_cast<std::int64_t>(entries.size()) == limit) {
+        page.next = FeedCursor{entries.back().revTs, entries.back().orgId};
+    }
+    return page;
+}
+
+FeedPage LocalDirectory::feedPageFromCandidates(const FeedQuery& query,
+                                                const std::optional<FeedCursor>& cursor,
+                                                std::int64_t limit) {
+    std::vector<FeedEntry> matches;
+    for (const auto& orgId : query.candidates) {
+        auto org = orgs_.get(orgId);
+        if (!admitsOrg(org, query)) continue;
+        matches.push_back(FeedEntry{Keys::reverseTs(org->created_at), orgId});
+    }
+    std::sort(matches.begin(), matches.end(), [](const FeedEntry& a, const FeedEntry& b) {
+        return a.revTs != b.revTs ? a.revTs < b.revTs : a.orgId < b.orgId;
+    });
+
+    FeedPage page;
+    for (const auto& entry : matches) {
+        if (cursor && !followsCursor(*cursor, entry)) continue;
+        if (static_cast<std::int64_t>(page.orgIds.size()) == limit) break;
+        page.orgIds.push_back(entry.orgId);
+        page.next = FeedCursor{entry.revTs, entry.orgId};
+    }
+    if (static_cast<std::int64_t>(page.orgIds.size()) != limit) page.next = std::nullopt;
+    return page;
 }
 
 std::optional<std::string> LocalDirectory::resolveProposal(const std::string& proposalId) {
