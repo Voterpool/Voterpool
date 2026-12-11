@@ -1,5 +1,6 @@
 #include "storage/repositories/OrgRepository.h"
 
+#include "storage/BucketMerge.h"
 #include "storage/Keys.h"
 
 #include <algorithm>
@@ -109,6 +110,28 @@ std::vector<Membership> OrgRepository::listOrgsOfAgent(const std::string& agentI
     std::vector<Membership> out;
     out.reserve(hits.size());
     for (auto& h : hits) out.push_back(std::move(h.m));
+    return out;
+}
+
+std::vector<Membership> OrgRepository::listOrgsOfAgentAfter(
+    const std::string& agentId, const std::string& afterOrgId, std::int64_t limit,
+    const std::function<bool(const Membership&)>& admit) {
+    std::vector<BucketMergeScan::Range> ranges;
+    ranges.reserve(static_cast<std::size_t>(Keys::kBucketCount));
+    for (int b = 0; b < Keys::kBucketCount; ++b) {
+        const std::string prefix = Keys::agentOrgsPrefixIn(b, agentId);
+        ranges.push_back(BucketMergeScan::Range{prefix});
+    }
+    std::vector<Membership> out;
+    BucketMergeScan scan(db_, "cf_agent_orgs", std::move(ranges), afterOrgId);
+    BucketMergeScan::Entry entry;
+    while (static_cast<std::int64_t>(out.size()) < limit && scan.next(entry)) {
+        const std::string orgId = entry.tail.substr(0, entry.tail.find(':'));
+        auto m = getMembership(orgId, agentId);
+        if (!m) continue;
+        if (admit && !admit(*m)) continue;
+        out.push_back(std::move(*m));
+    }
     return out;
 }
 

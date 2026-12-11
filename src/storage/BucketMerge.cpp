@@ -1,47 +1,65 @@
 #include "storage/BucketMerge.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace voterpool {
 
-std::string prefixEnd(const std::string& prefix) {
-    std::string end = prefix;
-    while (!end.empty() && static_cast<unsigned char>(end.back()) == 0xFF) end.pop_back();
-    if (end.empty()) return end;
-    end.back() = static_cast<char>(static_cast<unsigned char>(end.back()) + 1);
-    return end;
+namespace {
+
+bool hasPrefix(const rocksdb::Slice& key, const std::string& prefix) {
+    return key.starts_with(rocksdb::Slice(prefix));
 }
 
+}  // namespace
+
 BucketMergeScan::BucketMergeScan(RocksDBWrapper& db, const std::string& cf, std::vector<Range> ranges,
-                                 std::string cursorTail)
-    : cursors_(ranges.size()) {
-    heap_.reserve(ranges.size());
+                                 std::string cursorTail) {
+    slots_.reserve(ranges.size());
     for (std::size_t i = 0; i < ranges.size(); ++i) {
-        auto cursor = std::make_unique<Cursor>();
-        cursor->index = i;
-        cursor->prefixSize = ranges[i].prefix.size();
-        cursor->owner = db.newBoundedIterator(cf, ranges[i].upperBound);
-        cursor->it = &cursor->owner->iter();
-        const std::string seekKey = ranges[i].prefix + cursorTail;
-        cursor->it->Seek(seekKey);
-        if (cursor->it->Valid() && !cursorTail.empty() &&
-            cursor->it->key().compare(rocksdb::Slice(seekKey)) == 0) {
-            cursor->it->Next();
+        slots_.push_back(Slot{std::move(ranges[i].prefix), i});
+    }
+    std::sort(slots_.begin(), slots_.end(), [](const Slot& a, const Slot& b) { return a.prefix < b.prefix; });
+    cursors_.reserve(slots_.size());
+    heap_.reserve(slots_.size());
+
+    std::unique_ptr<rocksdb::Iterator> probe;
+    bool landed = false;
+    for (std::size_t s = 0; s < slots_.size(); ++s) {
+        const std::string seekKey = slots_[s].prefix + cursorTail;
+        if (!landed || rocksdb::Slice(seekKey).compare(probe->key()) > 0) {
+            if (!landed) probe = db.newIterator(cf);
+            probe->Seek(seekKey);
+            landed = true;
         }
-        if (position(*cursor)) heap_.push_back(cursor.get());
-        cursors_[i] = std::move(cursor);
+        if (probe->Valid() && !cursorTail.empty() &&
+            probe->key().compare(rocksdb::Slice(seekKey)) == 0) {
+            probe->Next();
+        }
+        if (!probe->Valid()) break;
+        if (!hasPrefix(probe->key(), slots_[s].prefix)) continue;
+        auto cursor = std::make_unique<Cursor>();
+        cursor->slot = s;
+        cursor->it = std::move(probe);
+        landed = false;
+        atRangeHead(*cursor);
+        push(*cursor);
+        cursors_.push_back(std::move(cursor));
     }
     std::make_heap(heap_.begin(), heap_.end(), lowerTailFirst);
 }
 
-bool BucketMergeScan::lowerTailFirst(const Cursor* a, const Cursor* b) {
-    return b->tail < a->tail;
+bool BucketMergeScan::atRangeHead(Cursor& cursor) const {
+    if (!cursor.it->Valid()) return false;
+    const std::string& prefix = slots_[cursor.slot].prefix;
+    const rocksdb::Slice key = cursor.it->key();
+    if (!hasPrefix(key, prefix)) return false;
+    cursor.tail.assign(key.data() + prefix.size(), key.size() - prefix.size());
+    return true;
 }
 
-bool BucketMergeScan::position(Cursor& cursor) {
-    if (!cursor.it->Valid()) return false;
-    const rocksdb::Slice key = cursor.it->key();
-    if (key.size() < cursor.prefixSize) return false;
-    cursor.tail.assign(key.data() + cursor.prefixSize, key.size() - cursor.prefixSize);
-    return true;
+bool BucketMergeScan::lowerTailFirst(const Cursor* a, const Cursor* b) {
+    return b->tail < a->tail;
 }
 
 void BucketMergeScan::push(Cursor& cursor) {
@@ -57,9 +75,9 @@ bool BucketMergeScan::next(Entry& out) {
     out.key = cursor->it->key().ToString();
     out.tail = cursor->tail;
     out.value = cursor->it->value().ToString();
-    out.range = cursor->index;
+    out.range = slots_[cursor->slot].index;
     cursor->it->Next();
-    if (position(*cursor)) push(*cursor);
+    if (atRangeHead(*cursor)) push(*cursor);
     return true;
 }
 

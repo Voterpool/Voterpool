@@ -106,7 +106,7 @@ std::vector<BucketMergeScan::Range> feedRanges() {
     std::vector<BucketMergeScan::Range> out;
     for (int b = 0; b < scaling::kBucketCount; ++b) {
         const std::string prefix = Keys::orgFeedActivePrefixIn(b);
-        out.push_back({prefix, prefixEnd(prefix)});
+        out.push_back({prefix});
     }
     return out;
 }
@@ -156,45 +156,6 @@ std::vector<std::string> catalogIds(std::size_t total) {
 }
 
 }  // namespace
-
-TEST(BoundedIterator, StopsAtUpperBoundWithoutManualChecks) {
-    auto f = FeedFixture::seed();
-    const std::string org127 = Keys::org(boundaryOrgId(127));
-    const std::string prefix = scaling::bucketPrefix(127);
-
-    auto bounded = f.h->app->db->newBoundedIterator("cf_organizations", prefixEnd(prefix));
-    bounded->iter().Seek(prefix);
-    std::vector<std::string> keys;
-    for (; bounded->iter().Valid(); bounded->iter().Next()) {
-        keys.push_back(bounded->iter().key().ToString());
-    }
-
-    ASSERT_EQ(keys.size(), 1u);
-    EXPECT_EQ(keys.front(), org127);
-
-    auto beyond = f.h->app->db->newIterator("cf_organizations");
-    beyond->Seek(prefixEnd(prefix));
-    ASSERT_TRUE(beyond->Valid());
-    EXPECT_GT(beyond->key().ToString(), prefixEnd(prefix));
-    EXPECT_NE(beyond->key().ToString(), org127);
-}
-
-TEST(BoundedIterator, EmptyRangeIsInvalidRightAfterSeek) {
-    auto f = FeedFixture::seed();
-    const std::string prefix = scaling::bucketPrefix(127);
-
-    auto sameBound = f.h->app->db->newBoundedIterator("cf_organizations", prefix);
-    sameBound->iter().Seek(prefix);
-    EXPECT_FALSE(sameBound->iter().Valid());
-
-    auto noData = f.h->app->db->newBoundedIterator("cf_organizations", "b200:");
-    noData->iter().Seek("b199:");
-    EXPECT_FALSE(noData->iter().Valid());
-
-    auto beforeData = f.h->app->db->newBoundedIterator("cf_organizations", "b000:");
-    beforeData->iter().SeekToFirst();
-    EXPECT_FALSE(beforeData->iter().Valid());
-}
 
 TEST(BucketMergeScan, FeedPagesAcrossBoundaryBucketsAreCompleteAndOrdered) {
     auto f = FeedFixture::seed();
@@ -255,7 +216,25 @@ TEST(BucketMergeScan, DeepPageReadsNoMoreThanFirstPagePlusConstant) {
     ASSERT_EQ(deep.tails, (std::vector<std::string>(expected.begin() + deepStart + 1, expected.end())));
 
     EXPECT_EQ(first.seeks, kConstant);
-    EXPECT_EQ(deep.seeks, kConstant);
+    EXPECT_LE(deep.seeks, first.seeks);
     EXPECT_EQ(first.nexts, kLimit);
     EXPECT_EQ(deep.nexts, kLimit + 1);
+}
+
+TEST(BucketMergeScan, SparseCatalogPagesNeedOneSeekPerLanding) {
+    auto f = FeedFixture::seed();
+    ASSERT_EQ(f.orgs.size(), 4u);
+
+    const auto ranges = feedRanges();
+    const std::vector<std::string> expected = f.sortedExpected();
+
+    const Page first = takePage(*f.h, ranges, "", 2);
+    ASSERT_EQ(first.tails, (std::vector<std::string>(expected.begin(), expected.begin() + 2)));
+    const Page second = takePage(*f.h, ranges, first.tails.back(), 2);
+    ASSERT_EQ(second.tails, (std::vector<std::string>(expected.begin() + 2, expected.end())));
+    EXPECT_TRUE(takePage(*f.h, ranges, second.tails.back(), 2).tails.empty());
+
+    EXPECT_LE(first.seeks, 4u);
+    EXPECT_LE(second.seeks, 4u);
+    EXPECT_LT(first.seeks, static_cast<std::uint64_t>(scaling::kBucketCount));
 }

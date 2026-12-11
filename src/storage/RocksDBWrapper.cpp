@@ -193,19 +193,6 @@ std::unique_ptr<rocksdb::Iterator> RocksDBWrapper::newIterator(const std::string
     return std::unique_ptr<rocksdb::Iterator>(db_->NewIterator(rocksdb::ReadOptions(), cf(cfName)));
 }
 
-BoundedIterator::BoundedIterator(rocksdb::DB* db, rocksdb::ColumnFamilyHandle* handle,
-                                 std::string upperBound)
-    : upperBound_(std::move(upperBound)), upperBoundSlice_(upperBound_) {
-    rocksdb::ReadOptions opts;
-    opts.iterate_upper_bound = &upperBoundSlice_;
-    it_.reset(db->NewIterator(opts, handle));
-}
-
-std::unique_ptr<BoundedIterator> RocksDBWrapper::newBoundedIterator(const std::string& cfName,
-                                                                    const std::string& upperBound) {
-    return std::unique_ptr<BoundedIterator>(new BoundedIterator(db_.get(), cf(cfName), upperBound));
-}
-
 std::uint64_t RocksDBWrapper::tickerCount(rocksdb::Tickers ticker) const {
     if (!options_.statistics) return 0;
     return options_.statistics->getTickerCount(ticker);

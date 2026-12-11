@@ -139,6 +139,22 @@ std::vector<Membership> LocalIdentity::listOrgsOfAgent(const std::string& agentI
     return orgs_.listOrgsOfAgent(agentId);
 }
 
+MembershipPage LocalIdentity::orgsOfAgentPageAfter(const std::string& agentId,
+                                                   const std::string& afterOrgId,
+                                                   std::int64_t limit,
+                                                   MembershipStatusFilter filter) {
+    std::optional<MemberStatus> status;
+    if (filter == MembershipStatusFilter::ActiveOnly) status = MemberStatus::ACTIVE;
+    if (filter == MembershipStatusFilter::PendingOnly) status = MemberStatus::PENDING;
+    const auto admit = [&status](const Membership& m) { return !status || m.status == *status; };
+    MembershipPage page;
+    page.items = orgs_.listOrgsOfAgentAfter(agentId, afterOrgId, limit, admit);
+    if (static_cast<std::int64_t>(page.items.size()) == limit) {
+        page.nextOrgId = page.items.back().org_id;
+    }
+    return page;
+}
+
 void LocalIdentity::recordMembershipLink(rocksdb::WriteBatch& batch, const Membership& m) {
     // putMembership пишет membership и agent_orgs одним батчем — пара атомарна.
     orgs_.putMembership(batch, m);

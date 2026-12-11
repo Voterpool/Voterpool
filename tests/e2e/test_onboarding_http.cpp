@@ -308,7 +308,7 @@ TEST(E2eOnboarding, FullAutonomousOnboardingMetaOnlyClient) {
     for (int attempt = 0; attempt < 20 && !active; ++attempt) {
         Json::Value selfProfile =
             unwrap(callWith("get_agent", selfArgs, {}, false, m.token));
-        for (const auto& mem : selfProfile["organizations"]) {
+        for (const auto& mem : selfProfile["organizations"]["items"]) {
             if (mem["org_id"].asString() == orgId && mem["status"].asString() == "ACTIVE") active = true;
         }
         if (!active) std::this_thread::sleep_for(std::chrono::milliseconds(50));

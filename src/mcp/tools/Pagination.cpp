@@ -82,6 +82,19 @@ Result<std::int64_t> parsePageLimit(const Json::Value& args, const std::string& 
     return limit;
 }
 
+Result<std::string> parsePageCursor(const Json::Value& args, CursorNamespace ns,
+                                    const std::string& fieldName) {
+    if (!args.isMember(fieldName)) return std::string();
+    const Json::Value& value = args[fieldName];
+    if (!value.isString()) {
+        RpcError e = RpcError::invalidParams("Argument must be a string: " + fieldName);
+        e.data["field"] = fieldName;
+        return e;
+    }
+    if (value.asString().empty()) return std::string();
+    return decodeCursor(value.asString(), ns, fieldName);
+}
+
 std::string encodeCursor(CursorNamespace ns, const std::string& keytail) {
     std::string bytes;
     bytes.push_back(static_cast<char>(static_cast<std::uint8_t>(ns)));

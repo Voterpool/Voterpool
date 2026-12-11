@@ -1,0 +1,40 @@
+[2026-12-11 20:20:21.791] [info] Loaded organization name registry: 0 entries
+{
+	"cast_vote_duplicate" : 
+	{
+		"p50_ns" : 24500.0,
+		"p99_ns" : 34334.0
+	},
+	"get_agent" : 
+	{
+		"p50_ns" : 34792.0,
+		"p99_ns" : 48208.0
+	},
+	"get_proposal" : 
+	{
+		"p50_ns" : 24584.0,
+		"p99_ns" : 34000.0
+	},
+	"iterations" : 500,
+	"label" : "after-500",
+	"search_deep_page" : 
+	{
+		"p50_ns" : 1098298.0,
+		"p99_ns" : 1331466.0
+	},
+	"search_first_page" : 
+	{
+		"p50_ns" : 1199965.0,
+		"p99_ns" : 1461675.0
+	},
+	"search_organizations" : 
+	{
+		"p50_ns" : 31834.0,
+		"p99_ns" : 40292.0
+	},
+	"ttl_tick_noop" : 
+	{
+		"p50_ns" : 62001.0,
+		"p99_ns" : 77959.0
+	}
+}

@@ -24,6 +24,8 @@ enum class CursorNamespace : std::uint8_t {
 };
 
 Result<std::int64_t> parsePageLimit(const Json::Value& args, const std::string& fieldName = "limit");
+Result<std::string> parsePageCursor(const Json::Value& args, CursorNamespace ns,
+                                    const std::string& fieldName = "cursor");
 std::string encodeCursor(CursorNamespace ns, const std::string& keytail);
 Result<std::string> decodeCursor(const std::string& raw, CursorNamespace ns,
                                  const std::string& fieldName = "cursor");

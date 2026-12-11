@@ -44,7 +44,7 @@ std::vector<FeedEntry> IndexRepository::scanFeedActiveAfter(
     ranges.reserve(static_cast<std::size_t>(Keys::kBucketCount));
     for (int b = 0; b < Keys::kBucketCount; ++b) {
         const std::string prefix = Keys::orgFeedActivePrefixIn(b);
-        ranges.push_back(BucketMergeScan::Range{prefix, prefixEnd(prefix)});
+        ranges.push_back(BucketMergeScan::Range{prefix});
     }
     std::vector<FeedEntry> out;
     BucketMergeScan scan(db_, "cf_indexes", std::move(ranges), cursorTail);

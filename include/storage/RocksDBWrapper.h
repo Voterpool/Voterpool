@@ -38,24 +38,6 @@ private:
     std::atomic<bool> healthy_{true};
 };
 
-class BoundedIterator {
-public:
-    BoundedIterator(const BoundedIterator&) = delete;
-    BoundedIterator& operator=(const BoundedIterator&) = delete;
-    BoundedIterator(BoundedIterator&&) = delete;
-    BoundedIterator& operator=(BoundedIterator&&) = delete;
-
-    rocksdb::Iterator& iter() const { return *it_; }
-
-private:
-    friend class RocksDBWrapper;
-    BoundedIterator(rocksdb::DB* db, rocksdb::ColumnFamilyHandle* handle, std::string upperBound);
-
-    std::string upperBound_;
-    rocksdb::Slice upperBoundSlice_;
-    std::unique_ptr<rocksdb::Iterator> it_;
-};
-
 class RocksDBWrapper {
 public:
     explicit RocksDBWrapper(const StorageConfig& cfg, const std::string& dirOverride = "");
@@ -85,8 +67,6 @@ public:
     bool commit(rocksdb::WriteBatch& batch);
 
     std::unique_ptr<rocksdb::Iterator> newIterator(const std::string& cf);
-    std::unique_ptr<BoundedIterator> newBoundedIterator(const std::string& cf,
-                                                        const std::string& upperBound);
 
     std::uint64_t tickerCount(rocksdb::Tickers ticker) const;
 

@@ -136,6 +136,24 @@ public:
     std::vector<Membership> listOrgsOfAgent(const std::string& agentId) override {
         return links_[agentId];
     }
+    scaling::MembershipPage orgsOfAgentPageAfter(const std::string& agentId,
+                                                 const std::string& afterOrgId, std::int64_t limit,
+                                                 scaling::MembershipStatusFilter filter) override {
+        std::vector<Membership> sorted = links_[agentId];
+        std::sort(sorted.begin(), sorted.end(), [](const Membership& a, const Membership& b) {
+            return a.org_id < b.org_id;
+        });
+        scaling::MembershipPage page;
+        for (const auto& m : sorted) {
+            if (!afterOrgId.empty() && m.org_id <= afterOrgId) continue;
+            if (filter == scaling::MembershipStatusFilter::ActiveOnly && m.status != MemberStatus::ACTIVE) continue;
+            if (filter == scaling::MembershipStatusFilter::PendingOnly && m.status != MemberStatus::PENDING) continue;
+            if (static_cast<std::int64_t>(page.items.size()) == limit) break;
+            page.items.push_back(m);
+        }
+        if (static_cast<std::int64_t>(page.items.size()) == limit) page.nextOrgId = page.items.back().org_id;
+        return page;
+    }
     void recordMembershipLink(rocksdb::WriteBatch&, const Membership& m) override {
         links_[m.agent_id].push_back(m);
     }
@@ -290,6 +308,69 @@ void runIdentityScenario(IIdentity& x, const std::function<void(rocksdb::WriteBa
     }
     ASSERT_EQ(x.listOrgsOfAgent("agent-1").size(), 1u);
     EXPECT_EQ(x.listOrgsOfAgent("agent-1")[0].org_id, "org-9");
+
+    const auto membershipOf = [](const char* orgId, MemberStatus status) {
+        Membership link;
+        link.org_id = orgId;
+        link.agent_id = "agent-1";
+        link.status = status;
+        return link;
+    };
+    {
+        rocksdb::WriteBatch batch;
+        x.recordMembershipLink(batch, membershipOf("org-3", MemberStatus::PENDING));
+        x.recordMembershipLink(batch, membershipOf("org-1", MemberStatus::ACTIVE));
+        x.recordMembershipLink(batch, membershipOf("org-2", MemberStatus::ACTIVE));
+        x.recordMembershipLink(batch, membershipOf("org-4", MemberStatus::ACTIVE));
+        flush(batch);
+    }
+
+    const auto page = [&x](const std::string& after, std::int64_t limit,
+                           scaling::MembershipStatusFilter filter) {
+        return x.orgsOfAgentPageAfter("agent-1", after, limit, filter);
+    };
+    const auto orgIds = [](const scaling::MembershipPage& p) {
+        std::vector<std::string> ids;
+        for (const auto& item : p.items) ids.push_back(item.org_id);
+        return ids;
+    };
+
+    const scaling::MembershipPage first = page("", 2, scaling::MembershipStatusFilter::Any);
+    EXPECT_EQ(orgIds(first), (std::vector<std::string>{"org-1", "org-2"}));
+    EXPECT_EQ(first.nextOrgId, "org-2");
+    const scaling::MembershipPage second = page(first.nextOrgId, 2, scaling::MembershipStatusFilter::Any);
+    EXPECT_EQ(orgIds(second), (std::vector<std::string>{"org-3", "org-4"}));
+    EXPECT_EQ(second.nextOrgId, "org-4");
+    const scaling::MembershipPage shortPage = page(second.nextOrgId, 2, scaling::MembershipStatusFilter::Any);
+    EXPECT_EQ(orgIds(shortPage), (std::vector<std::string>{"org-9"}));
+    EXPECT_TRUE(shortPage.nextOrgId.empty());
+    EXPECT_TRUE(page("org-9", 2, scaling::MembershipStatusFilter::Any).items.empty());
+
+    const scaling::MembershipPage exact = page("", 5, scaling::MembershipStatusFilter::Any);
+    EXPECT_EQ(orgIds(exact), (std::vector<std::string>{"org-1", "org-2", "org-3", "org-4", "org-9"}));
+    EXPECT_EQ(exact.nextOrgId, "org-9");
+    EXPECT_TRUE(page("org-9", 5, scaling::MembershipStatusFilter::Any).items.empty());
+
+    const scaling::MembershipPage active = page("", 2, scaling::MembershipStatusFilter::ActiveOnly);
+    EXPECT_EQ(orgIds(active), (std::vector<std::string>{"org-1", "org-2"}));
+    const scaling::MembershipPage activeRest =
+        page(active.nextOrgId, 2, scaling::MembershipStatusFilter::ActiveOnly);
+    EXPECT_EQ(orgIds(activeRest), (std::vector<std::string>{"org-4", "org-9"}));
+    EXPECT_EQ(orgIds(page("", 10, scaling::MembershipStatusFilter::ActiveOnly)),
+              (std::vector<std::string>{"org-1", "org-2", "org-4", "org-9"}));
+    const scaling::MembershipPage pending = page("", 10, scaling::MembershipStatusFilter::PendingOnly);
+    EXPECT_EQ(orgIds(pending), (std::vector<std::string>{"org-3"}));
+    EXPECT_TRUE(pending.nextOrgId.empty());
+
+    EXPECT_TRUE(x.orgsOfAgentPageAfter("agent-nobody", "", 3, scaling::MembershipStatusFilter::Any).items.empty());
+    {
+        rocksdb::WriteBatch batch;
+        for (const char* orgId : {"org-1", "org-2", "org-3", "org-4"}) {
+            x.removeMembershipLink(batch, orgId, "agent-1");
+        }
+        flush(batch);
+    }
+    ASSERT_EQ(x.listOrgsOfAgent("agent-1").size(), 1u);
     {
         rocksdb::WriteBatch batch;
         x.removeMembershipLink(batch, "org-9", "agent-1");

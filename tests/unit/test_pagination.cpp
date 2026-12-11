@@ -153,6 +153,42 @@ TEST(PageLimit, NamedFieldUsesItsOwnNameInMessages) {
     EXPECT_EQ(parsePageLimit(argsWith("limit", 5), "votes_limit").value(), 50);
 }
 
+TEST(PageCursor, AbsentAndEmptyCursorMeanFirstPage) {
+    EXPECT_EQ(parsePageCursor(Json::Value(Json::objectValue), kNs).value(), "");
+    EXPECT_EQ(parsePageCursor(argsWith("cursor", ""), kNs).value(), "");
+}
+
+TEST(PageCursor, DecodesCursorOfOwnNamespace) {
+    const std::string keytail = "bbbb0001-1111-4111-8111-000000000059";
+    EXPECT_EQ(parsePageCursor(argsWith("cursor", encodeCursor(kNs, keytail)), kNs).value(), keytail);
+}
+
+TEST(PageCursor, RejectsForeignMalformedAndNonStringCursors) {
+    for (const Json::Value& bad :
+         {Json::Value("not-a-cursor"), Json::Value(encodeCursor(CursorNamespace::WhoamiPending, "org-1")),
+          Json::Value(17), Json::Value(), Json::Value(Json::arrayValue)}) {
+        const auto parsed = parsePageCursor(argsWith("cursor", bad), kNs);
+        ASSERT_FALSE(parsed.ok());
+        EXPECT_EQ(parsed.error().code, -32602);
+        EXPECT_EQ(parsed.error().data["field"].asString(), "cursor");
+    }
+    EXPECT_EQ(parsePageCursor(argsWith("cursor", 17), kNs).error().data["reason"].asString(),
+              "Argument must be a string: cursor");
+}
+
+TEST(PageCursor, NamedFieldIsUsedForLookupAndErrors) {
+    const std::string votes = encodeCursor(CursorNamespace::GetProposalVotes, "agent-1");
+    EXPECT_EQ(parsePageCursor(argsWith("votes_cursor", votes), CursorNamespace::GetProposalVotes, "votes_cursor")
+                  .value(),
+              "agent-1");
+    const auto otherField = parsePageCursor(argsWith("votes_cursor", votes), CursorNamespace::GetProposalVotes);
+    ASSERT_TRUE(otherField.ok());
+    EXPECT_TRUE(otherField.value().empty());
+    const auto foreign =
+        parsePageCursor(argsWith("votes_cursor", encodeCursor(kNs, "x")), CursorNamespace::GetProposalVotes, "votes_cursor");
+    EXPECT_EQ(foreign.error().data["field"].asString(), "votes_cursor");
+}
+
 TEST(PageEnvelope, FullPageCarriesCursor) {
     const Json::Value out = pageEnvelope(array(3), 3, "CUR");
     ASSERT_EQ(out.getMemberNames().size(), 2u);

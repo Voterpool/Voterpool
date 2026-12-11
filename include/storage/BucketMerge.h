@@ -9,13 +9,10 @@
 
 namespace voterpool {
 
-std::string prefixEnd(const std::string& prefix);
-
 class BucketMergeScan {
 public:
     struct Range {
         std::string prefix;
-        std::string upperBound;
     };
 
     struct Entry {
@@ -33,18 +30,22 @@ public:
     bool next(Entry& out);
 
 private:
-    struct Cursor {
+    struct Slot {
+        std::string prefix;
         std::size_t index = 0;
-        std::size_t prefixSize = 0;
-        std::string tail;
-        std::unique_ptr<BoundedIterator> owner;
-        rocksdb::Iterator* it = nullptr;
     };
 
+    struct Cursor {
+        std::size_t slot = 0;
+        std::string tail;
+        std::unique_ptr<rocksdb::Iterator> it;
+    };
+
+    bool atRangeHead(Cursor& cursor) const;
     static bool lowerTailFirst(const Cursor* a, const Cursor* b);
-    static bool position(Cursor& cursor);
     void push(Cursor& cursor);
 
+    std::vector<Slot> slots_;
     std::vector<std::unique_ptr<Cursor>> cursors_;
     std::vector<Cursor*> heap_;
 };

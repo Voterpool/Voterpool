@@ -1,0 +1,12 @@
+ДО (полный список listOrgsOfAgent: один переиспользуемый итератор, 256 seek, сортировка)
+Горячий путь: voterpool_hot_path_bench <label> 500, Release (/tmp/opencode/build-rel, jemalloc ON), aarch64, 10 cores, медиана из 5 прогонов.
+get_agent: агент с одним членством (3 агента, 1 организация), вызов без курсора и limit.
+
+operation                  p50_ms   p99_ms   p50 per run (ms)
+search_organizations        0.033    0.045   0.032, 0.033, 0.033, 0.033, 0.033
+get_agent                   0.064    0.078   0.071, 0.064, 0.060, 0.068, 0.061
+get_proposal                0.025    0.035   0.025, 0.025, 0.025, 0.025, 0.025
+cast_vote_duplicate         0.025    0.036   0.025, 0.025, 0.025, 0.025, 0.025
+ttl_tick_noop               0.059    0.076   0.059, 0.064, 0.052, 0.059, 0.058
+search_first_page           1.244    1.511   1.233, 1.252, 1.244, 1.225, 1.245
+search_deep_page            1.215    1.490   1.199, 1.221, 1.215, 1.197, 1.218

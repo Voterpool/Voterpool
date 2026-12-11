@@ -155,7 +155,7 @@ Json::Value runScenario(std::map<std::string, std::string>& idmap) {
 
     // Профиль агента со списком организаций.
     step("get_agent",
-         mcp::dispatchToolForTests(*h->app, nullptr, "get_agent", arg("agent_id", a[1]["agent_id"])));
+         mcp::dispatchToolForTests(*h->app, &ctx[2], "get_agent", arg("agent_id", a[1]["agent_id"])));
 
     // SSE-события, доставленные за сценарий.
     Json::Value events(Json::arrayValue);

@@ -96,7 +96,7 @@ TEST(OnboardingFlow, GetAgentProfileShowsPendingAndActiveMemberships) {
     Json::Value profile = h->call("get_agent", args, &viewer);
     ASSERT_FALSE(h->isError(profile)) << profile.toStyledString();
 
-    Json::Value orgs = profile["organizations"];
+    Json::Value orgs = profile["organizations"]["items"];
     ASSERT_EQ(orgs.size(), 2u);
     int activeSeen = 0;
     int pendingSeen = 0;

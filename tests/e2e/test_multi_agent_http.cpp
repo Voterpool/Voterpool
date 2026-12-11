@@ -329,7 +329,7 @@ TEST(MultiAgentClosedCycle, PendingToApproveMemberFlowThroughAllStages) {
     ga["agent_id"] = candidate.id;
     Json::Value profile = res(call("get_agent", ga, candidate.auth()));
     bool activeSeen = false;
-    for (const auto& m : profile["organizations"]) {
+    for (const auto& m : profile["organizations"]["items"]) {
         if (m["org_id"].asString() == org.id && m["status"].asString() == "ACTIVE") activeSeen = true;
     }
     EXPECT_TRUE(activeSeen);

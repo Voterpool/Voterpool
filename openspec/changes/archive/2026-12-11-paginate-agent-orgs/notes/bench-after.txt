@@ -1,0 +1,12 @@
+ПОСЛЕ (страница после курсора: BucketMergeScan с общим итератором и ленивыми курсорами)
+Горячий путь: voterpool_hot_path_bench <label> 500, Release (/tmp/opencode/build-rel, jemalloc ON), aarch64, 10 cores, медиана из 5 прогонов.
+get_agent: агент с одним членством (3 агента, 1 организация), вызов без курсора и limit.
+
+operation                  p50_ms   p99_ms   p50 per run (ms)
+search_organizations        0.032    0.041   0.032, 0.032, 0.032, 0.032, 0.032
+get_agent                   0.035    0.048   0.035, 0.035, 0.038, 0.036, 0.035
+get_proposal                0.025    0.034   0.025, 0.025, 0.025, 0.025, 0.025
+cast_vote_duplicate         0.025    0.034   0.024, 0.025, 0.025, 0.024, 0.025
+ttl_tick_noop               0.056    0.067   0.057, 0.062, 0.056, 0.054, 0.054
+search_first_page           1.219    1.497   1.219, 1.200, 1.231, 1.218, 1.219
+search_deep_page            1.123    1.362   1.126, 1.098, 1.135, 1.123, 1.112

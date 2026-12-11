@@ -63,6 +63,8 @@ public:
     bool putProfile(const Agent& agent) override;
     std::int64_t countAgents() override;
     std::vector<Membership> listOrgsOfAgent(const std::string& agentId) override;
+    MembershipPage orgsOfAgentPageAfter(const std::string& agentId, const std::string& afterOrgId,
+                                        std::int64_t limit, MembershipStatusFilter filter) override;
     void recordMembershipLink(rocksdb::WriteBatch& batch, const Membership& m) override;
     void removeMembershipLink(rocksdb::WriteBatch& batch, const std::string& orgId,
                               const std::string& agentId) override;

@@ -20,6 +20,13 @@ class WriteBatch;
 
 namespace voterpool::scaling {
 
+enum class MembershipStatusFilter { Any, ActiveOnly, PendingOnly };
+
+struct MembershipPage {
+    std::vector<Membership> items;
+    std::string nextOrgId;
+};
+
 class IIdentity {
 public:
     virtual ~IIdentity() = default;
@@ -36,8 +43,11 @@ public:
     virtual bool putProfile(const Agent& agent) = 0;
     virtual std::int64_t countAgents() = 0;
 
-    // Все членства агента (для get_agent и SSE all-orgs подписки).
     virtual std::vector<Membership> listOrgsOfAgent(const std::string& agentId) = 0;
+
+    virtual MembershipPage orgsOfAgentPageAfter(const std::string& agentId,
+                                                const std::string& afterOrgId, std::int64_t limit,
+                                                MembershipStatusFilter filter) = 0;
 
     // Запись/удаление пары «membership + agent_orgs» одним WriteBatch:
     // локальная имплементация сохраняет атомарность пары той же

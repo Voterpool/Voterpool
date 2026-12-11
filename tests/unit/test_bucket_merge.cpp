@@ -55,7 +55,13 @@ protected:
 
     static std::vector<BucketMergeScan::Range> ranges(const std::vector<std::string>& prefixes) {
         std::vector<BucketMergeScan::Range> out;
-        for (const auto& prefix : prefixes) out.push_back({prefix, prefixEnd(prefix)});
+        for (const auto& prefix : prefixes) out.push_back({prefix});
+        return out;
+    }
+
+    static std::vector<std::string> allBucketPrefixes() {
+        std::vector<std::string> out;
+        for (int b = 0; b < 256; ++b) out.push_back("b" + std::to_string(1000 + b).substr(1) + ":x:");
         return out;
     }
 
@@ -76,19 +82,6 @@ protected:
 };
 
 }  // namespace
-
-TEST(PrefixEnd, IsMinimalExclusiveUpperBoundOfPrefix) {
-    EXPECT_EQ(prefixEnd("b117:"), "b117;");
-    EXPECT_EQ(prefixEnd("b255:"), "b255;");
-    EXPECT_EQ(prefixEnd("b117:org_feed:ACTIVE:"), "b117:org_feed:ACTIVE;");
-    EXPECT_EQ(prefixEnd(std::string("a\xff\xff")), "b");
-    EXPECT_EQ(prefixEnd(std::string("\xff")), "");
-    for (const std::string& key : {std::string("b117:org:x"), std::string("b117:0"), std::string("b117:\xff")}) {
-        EXPECT_LT(key, prefixEnd("b117:")) << key;
-    }
-    EXPECT_GE(std::string("b117;"), prefixEnd("b117:"));
-    EXPECT_EQ(prefixEnd(prefixEnd("b117:")), "b117<");
-}
 
 TEST_F(MergeScanTest, ThreeBucketPrefixesMergeInGlobalOrder) {
     seedBucketEntries();
@@ -167,12 +160,12 @@ TEST_F(MergeScanTest, TickerCountsIteratorOpsOnceIteratorIsDestroyed) {
     const std::uint64_t seekBefore = seeks();
     const std::uint64_t nextBefore = nexts();
     {
-        auto it = db_->newBoundedIterator("cf_indexes", prefixEnd("b000:x:"));
-        it->iter().Seek("b000:x:");
-        ASSERT_TRUE(it->iter().Valid());
-        for (int i = 0; i < 3; ++i) it->iter().Next();
-        ASSERT_TRUE(it->iter().Valid());
-        EXPECT_EQ(it->iter().key().ToString(), "b000:x:4");
+        auto it = db_->newIterator("cf_indexes");
+        it->Seek("b000:x:");
+        ASSERT_TRUE(it->Valid());
+        for (int i = 0; i < 3; ++i) it->Next();
+        ASSERT_TRUE(it->Valid());
+        EXPECT_EQ(it->key().ToString(), "b000:x:4");
     }
 
     EXPECT_EQ(seeks() - seekBefore, 1u);
@@ -195,4 +188,70 @@ TEST_F(MergeScanTest, TickerCountsMergeAsOneSeekPerRangePlusConsumedEntries) {
     EXPECT_EQ(consumed, 6u);
     EXPECT_EQ(seeks() - seekBefore, rs.size());
     EXPECT_EQ(nexts() - nextBefore, consumed + 1);
+}
+
+TEST_F(MergeScanTest, SparseRangesSeekOnlyWhenThePreviousLandingIsBehind) {
+    seedBucketEntries();
+    const auto rs = ranges(allBucketPrefixes());
+
+    std::uint64_t seekBefore = seeks();
+    EXPECT_EQ(drain(rs), kBucketOrder);
+    EXPECT_EQ(seeks() - seekBefore, 3u);
+
+    seekBefore = seeks();
+    EXPECT_EQ(drain(rs, "05:b"), (std::vector<std::string>{"07:d", "08:f", "09:a", "09:c"}));
+    EXPECT_EQ(seeks() - seekBefore, 5u);
+}
+
+TEST_F(MergeScanTest, LandingBeyondTheLastRangeEndsTheScanAfterOneSeek) {
+    put("b000:x:01:a");
+    put("zzz:foreign");
+    const auto rs = ranges(allBucketPrefixes());
+
+    std::uint64_t seekBefore = seeks();
+    EXPECT_EQ(drain(rs), (std::vector<std::string>{"01:a"}));
+    EXPECT_EQ(seeks() - seekBefore, 2u);
+
+    seekBefore = seeks();
+    EXPECT_TRUE(drain(rs, "01:a").empty());
+    EXPECT_EQ(seeks() - seekBefore, 1u);
+}
+
+TEST_F(MergeScanTest, ForeignKeysInsideTheRangeSpanAreNeverEmitted) {
+    put("b000:x:01:a");
+    put("b050:other:key");
+    put("b127:x:02:b");
+    put("b127:y:key");
+    put("b255:x:03:c");
+
+    EXPECT_EQ(drain(ranges(allBucketPrefixes())),
+              (std::vector<std::string>{"01:a", "02:b", "03:c"}));
+    EXPECT_EQ(drain(ranges(allBucketPrefixes()), "01:a"),
+              (std::vector<std::string>{"02:b", "03:c"}));
+    EXPECT_EQ(drain(ranges(allBucketPrefixes()), "02:b"), (std::vector<std::string>{"03:c"}));
+}
+
+TEST_F(MergeScanTest, UnsortedRangesMergeInPrefixOrderAndReportCallerIndex) {
+    seedBucketEntries();
+    const auto rs = ranges({"b255:x:", "b000:x:", "b127:x:"});
+
+    BucketMergeScan scan(*db_, "cf_indexes", rs, "");
+    std::vector<std::string> tails;
+    std::vector<std::size_t> owners;
+    BucketMergeScan::Entry entry;
+    while (scan.next(entry)) {
+        tails.push_back(entry.tail);
+        owners.push_back(entry.range);
+    }
+
+    EXPECT_EQ(tails, kBucketOrder);
+    EXPECT_EQ(owners, (std::vector<std::size_t>{1, 0, 2, 1, 2, 2, 0, 0, 1}));
+}
+
+TEST_F(MergeScanTest, CursorEqualToTheLastStoredKeyLeavesNothing) {
+    put("b000:x:01:a");
+
+    EXPECT_TRUE(drain(ranges({"b000:x:"}), "01:a").empty());
+    EXPECT_TRUE(drain(ranges(allBucketPrefixes()), "01:a").empty());
+    EXPECT_EQ(drain(ranges({"b000:x:"}), "00:zz"), (std::vector<std::string>{"01:a"}));
 }
