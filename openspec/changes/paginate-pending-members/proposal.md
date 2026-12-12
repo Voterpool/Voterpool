@@ -27,7 +27,7 @@ list_pending_members возвращает голый массив всех за�
 ## Impact
 
 - Код: `include/storage/Keys.h`, `tests/fixtures/keyscope_manifest.txt`, `include/storage/repositories/IndexRepository.h`, `src/storage/repositories/IndexRepository.cpp` (add/remove/list заявок), `src/mcp/tools/JoinOrg.cpp` (запись индекса), `src/consensus/ConsensusEngine.cpp` (удаление при активации), `include/storage/SchemaVersion.h`, `src/storage/SchemaVersion.cpp` (v4→v5), `src/mcp/tools/ListPendingMembers.cpp`.
-- Тесты: `tests/unit/test_keys_bucket.cpp`, `tests/integration/test_migration.cpp` (v4→v5), `tests/integration/test_onboarding_flow.cpp` (прямой `listPending`), e2e CLOSED-цикл, читавший массив.
+- Тесты: `tests/unit/test_keys_bucket.cpp`, `tests/integration/test_migration.cpp` (v4→v5), `tests/integration/test_onboarding_flow.cpp` (прямой `listPending` и чтение инструмента как массив), тесты, читавшие ответ list_pending_members как массив (`tests/unit/test_onboarding.cpp`; e2e `test_multi_agent_http.cpp`, `test_onboarding_http.cpp`).
 - Документация: docs/01 §3.1, docs/05 §1.20, docs/12, docs/14.
 - Откат после старта новых записей невозможен — восстановление из checkpoint (docs/12–13).
 - Зависит от: `add-pagination-foundation`; номер шага миграции следует за шагом из `paginate-proposals`.

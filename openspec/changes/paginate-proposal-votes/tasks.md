@@ -7,7 +7,7 @@
 ## 2. Инструмент get_proposal
 
 - [ ] 2.1 Добавить в схему `votes_cursor` и `votes_limit` с description; переписать сборку `votes`: разбор votes_limit, декод votes_cursor (namespace `get_proposal_votes`), постраничный метод, конверт `{items, next_cursor}`; -32602 с `data.field` на битый или чужой курсор; остальные поля и проверки доступа без изменений. Верификация: `test_strict_args` зелёный; интеграционные тесты — пагинация голосов (объединение страниц по составу равно множеству голосов и по числу равно voters_count, без дублей, в порядке agent_id), карточка без голосов (пустые items и next_cursor), ошибки курсора и лимита, не-участник → -32002
-- [ ] 2.2 Перевести тесты, читавшие `votes` как массив (`test_actions.cpp` — сверка суммы power_at_vote со счётчиками EXPIRED-карточки, e2e), на `votes.items`. Верификация: соответствующие наборы зелёные; `wait_proposal_close`-тесты остаются зелёными без правок
+- [ ] 2.2 Перевести тесты, читавшие `votes` как массив, на `votes.items`: `tests/unit/test_onboarding.cpp`; e2e `test_multi_agent_http.cpp`, `test_onboarding_http.cpp`. Верификация: соответствующие наборы зелёные; `wait_proposal_close`-тесты остаются зелёными без правок
 
 ## 3. Документация
 

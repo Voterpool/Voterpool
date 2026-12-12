@@ -143,8 +143,8 @@ TEST(MultiAgent, ThreeIndependentSessionsWhoamiIdentitySeparation) {
         Json::Value w = res(call("whoami", Json::Value(Json::objectValue), me->auth()));
         ASSERT_FALSE(isErr(Json::Value()));
         EXPECT_EQ(w["agent_id"].asString(), me->id);
-        EXPECT_EQ(w["memberships"].size(), 0u);
-        EXPECT_EQ(w["pending"].size(), 0u);
+        EXPECT_EQ(w["memberships"]["items"].size(), 0u);
+        EXPECT_EQ(w["pending"]["items"].size(), 0u);
     }
 }
 
@@ -322,9 +322,9 @@ TEST(MultiAgentClosedCycle, PendingToApproveMemberFlowThroughAllStages) {
 
     // Кандидат теперь ACTIVE по данным whoami и get_agent.
     Json::Value w = res(call("whoami", Json::Value(Json::objectValue), candidate.auth()));
-    ASSERT_EQ(w["memberships"].size(), 1u);
-    EXPECT_EQ(w["memberships"][0]["org_id"].asString(), org.id);
-    EXPECT_EQ(w["pending"].size(), 0u);
+    ASSERT_EQ(w["memberships"]["items"].size(), 1u);
+    EXPECT_EQ(w["memberships"]["items"][0]["org_id"].asString(), org.id);
+    EXPECT_EQ(w["pending"]["items"].size(), 0u);
     Json::Value ga;
     ga["agent_id"] = candidate.id;
     Json::Value profile = res(call("get_agent", ga, candidate.auth()));

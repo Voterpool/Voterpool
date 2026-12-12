@@ -24,6 +24,6 @@ list_members возвращает голый массив всех ACTIVE-уча
 ## Impact
 
 - Код: `include/storage/repositories/OrgRepository.h`, `src/storage/repositories/OrgRepository.cpp` (постраничный метод), `src/mcp/tools/CastVote.cpp` (обработчик list_members).
-- Тесты: новые интеграционные тесты пагинации; e2e и интеграционные тесты, читавшие ответ list_members как массив.
+- Тесты: новые интеграционные тесты пагинации; читателей ответа list_members в существующих тестах нет — инструмент до change'а тестами не покрыт.
 - Документация: docs/05 §1.8, docs/14.
 - Зависит от: `add-pagination-foundation`.

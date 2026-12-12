@@ -28,7 +28,7 @@ get_proposals возвращает все предложения организ�
 ## Impact
 
 - Код: `include/storage/Keys.h`, `tests/fixtures/keyscope_manifest.txt`, `include/storage/repositories/ProposalRepository.h`, `src/storage/repositories/ProposalRepository.cpp`, `src/consensus/ConsensusEngine.cpp` (перенос при смене статуса), `src/mcp/tools/CreateProposal.cpp`, `include/storage/SchemaVersion.h`, `src/storage/SchemaVersion.cpp` (v3→v4), `src/server/AppContext.cpp` (rebuild), `src/mcp/tools/GetProposals.cpp`.
-- Тесты: `tests/unit/test_keys_bucket.cpp`, `tests/integration/test_migration.cpp` (v3→v4 по образцу v2→v3 в `test_bucket_migration.cpp`), тесты, читавшие ответ get_proposals как массив (`test_consent_flow.cpp`, `test_actions.cpp`, e2e).
+- Тесты: `tests/unit/test_keys_bucket.cpp`, `tests/integration/test_migration.cpp` (v3→v4 по образцу v2→v3 в `test_bucket_migration.cpp`), тесты, читавшие ответ get_proposals как массив (`tests/unit/test_onboarding.cpp`, `test_onboarding_flow.cpp`, `test_consent_flow.cpp`, `test_config_delta.cpp`; e2e `test_mcp_flow.cpp`, `test_onboarding_http.cpp`, `test_multi_agent_http.cpp`).
 - Документация: docs/01 §2.4 и §3 (новый индекс), docs/05 §1.6, docs/12 §4.2, docs/14.
 - Откат после старта новых записей невозможен (схема новее) — восстановление из checkpoint по docs/12–13.
 - Зависит от: `add-pagination-foundation`.

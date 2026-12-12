@@ -24,6 +24,6 @@
 ## Impact
 
 - Код: `include/storage/repositories/VoteRepository.h`, `src/storage/repositories/VoteRepository.cpp` (постраничный метод), `src/mcp/tools/GetProposal.cpp`.
-- Тесты: новые интеграционные тесты пагинации голосов; e2e и интеграционные тесты, читавшие `votes` как массив (`test_actions.cpp` сверяет голоса с EXPIRED-карточкой).
+- Тесты: новые интеграционные тесты пагинации голосов; тесты, читавшие `votes` как массив (`tests/unit/test_onboarding.cpp`; e2e `test_multi_agent_http.cpp`, `test_onboarding_http.cpp`).
 - Документация: docs/05 §1.19, docs/14.
 - Зависит от: `add-pagination-foundation`.

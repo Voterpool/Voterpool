@@ -6,7 +6,7 @@
 
 - Голоса: `b{NNN}:org:{org}:proposal:{pid}:vote:{agent}` (cf_votes), append-only, внутри бакета порядок по agent_id; предложение принадлежит одной организации → одному бакету.
 - `VoteRepository::listByProposal` — полный prefix-scan; `get_proposal` (`GetProposal.cpp`) включает результат в карточку полем `votes`. `wait_proposal_close` возвращает карточку без голосов.
-- `test_actions.cpp` сверяет сумму `power_at_vote` голосов EXPIRED-карточки со счётчиками предложения — читает `votes` как массив.
+- Ответ get_proposal как массив читают `tests/unit/test_onboarding.cpp` и e2e `test_multi_agent_http.cpp`, `test_onboarding_http.cpp`; `test_actions.cpp` карточку не читает — не затронут.
 - AGENTS.md: пояснительный текст в файлах кода недопустим.
 
 ## Goals / Non-Goals
