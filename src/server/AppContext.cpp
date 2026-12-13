@@ -40,6 +40,12 @@ void AppContext::init(IClock* clockOverride) {
         }
         db->commit(batch);
         spdlog::info("Rebuilt active-proposals index: {} entries", restored);
+        std::size_t feedRestored = 0;
+        if (proposals->rebuildFeedIndex(feedRestored)) {
+            spdlog::info("Rebuilt proposal feed index: {} entries", feedRestored);
+        } else {
+            spdlog::error("Failed to rebuild proposal feed index");
+        }
     }
     proposals->recountActive();
     hub = std::make_unique<SseHub>();

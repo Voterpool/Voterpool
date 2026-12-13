@@ -132,6 +132,16 @@ bool SchemaManager::migrateTo(int from, int to) {
         spdlog::info("Migrating schema v{} -> v{} done ({} records)", from, to, records);
         return true;
     }
+    if (from == 3 && to == 4) {
+        if (!migrateTo4(records)) return false;
+        if (dryRun_) return true;
+        if (!writeVersion(to)) return false;
+        MetricsRegistry::instance().incCounter(
+            "voterpool_schema_migration_records_total",
+            {{"from", std::to_string(from)}, {"to", std::to_string(to)}}, records);
+        spdlog::info("Migrating schema v{} -> v{} done ({} records)", from, to, records);
+        return true;
+    }
     if (from == 1 && to == 2) {
         // Проход 1 (validate): каждая запись cf_proposals обязана быть
         // корректным JSON. Битая запись неисправима — фатально прерываем
@@ -297,6 +307,50 @@ bool SchemaManager::migrateTo3(std::int64_t& records) {
         }
     }
     if (!flushBatch(true)) return false;
+    return true;
+}
+
+bool SchemaManager::migrateTo4(std::int64_t& records) {
+    std::int64_t proposals = 0;
+    {
+        auto it = db_.newIterator("cf_proposals");
+        for (it->SeekToFirst(); it->Valid(); it->Next()) {
+            const std::string key = it->key().ToString();
+            auto p = Codec::deserializeProposal(it->value().ToString());
+            if (!p || p->org_id.empty() || p->proposal_id.empty()) {
+                spdlog::critical(
+                    "Schema migration v3 -> v4 aborted: record '{}' is not a valid proposal; "
+                    "restore this key from checkpoint or remove it, then restart",
+                    key);
+                return false;
+            }
+            ++proposals;
+        }
+    }
+    if (dryRun_) {
+        dryRunReport_.emplace_back("cf_proposals", proposals);
+        spdlog::info("[dry-run] cf_proposals: {} proposals would be indexed", proposals);
+        spdlog::info("[dry-run] total {} records; database NOT modified", proposals);
+        return true;
+    }
+
+    rocksdb::WriteBatch batch;
+    int batched = 0;
+    auto it = db_.newIterator("cf_proposals");
+    for (it->SeekToFirst(); it->Valid(); it->Next()) {
+        auto p = Codec::deserializeProposal(it->value().ToString());
+        if (!p) return false;
+        db_.put(batch, "cf_indexes",
+                Keys::proposalFeed(p->org_id, toString(p->status), p->created_at, p->proposal_id), "");
+        ++batched;
+        ++records;
+        if (batched >= 10000) {
+            if (!db_.commit(batch)) return false;
+            batch.Clear();
+            batched = 0;
+        }
+    }
+    if (batched > 0 && !db_.commit(batch)) return false;
     return true;
 }
 

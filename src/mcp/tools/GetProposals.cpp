@@ -1,20 +1,42 @@
+#include "mcp/tools/Pagination.h"
 #include "mcp/tools/ToolHelpers.h"
 
 namespace voterpool::mcp {
 
+namespace {
+
+std::vector<ProposalStatus> statusesForFilter(const std::string& filter) {
+    if (filter == "ACTIVE") return {ProposalStatus::ACTIVE};
+    if (filter == "COMPLETED") {
+        return {ProposalStatus::PASSED, ProposalStatus::REJECTED, ProposalStatus::EXPIRED};
+    }
+    return {ProposalStatus::ACTIVE, ProposalStatus::PASSED, ProposalStatus::REJECTED,
+            ProposalStatus::EXPIRED};
+}
+
+std::string proposalCursorTail(const Proposal& p) {
+    return Keys::padTs(Keys::reverseTs(p.created_at)) + ":" + p.proposal_id;
+}
+
+}  // namespace
+
 ToolDef defGetProposals() {
     return ToolDef{
         "get_proposals",
-        "List proposals of an organization with aggregated vote counters (filter: ACTIVE | COMPLETED | ALL). "
-        "Optional updated_since (unix seconds) returns only proposals created, voted or closed after it - "
-        "use it for cheap incremental polling",
+        "List proposals of an organization with aggregated vote counters (filter: ACTIVE | COMPLETED | ALL), "
+        "newest first, with cursor pagination. Optional updated_since (unix seconds) returns only proposals "
+        "created, voted or closed after it - use it for cheap incremental polling",
         [] {
             return schemaObject({{"org_id", schemaString(
                 "UUID of your ACTIVE-membership organization")},
                                  {"filter", schemaEnumOf({"ACTIVE", "COMPLETED", "ALL"},
-                     "Case-sensitive. ACTIVE = still votable; COMPLETED = PASSED/REJECTED/EXPIRED; ALL = both. Available to every ACTIVE member")},
+                                     "Case-sensitive. ACTIVE = still votable; COMPLETED = PASSED/REJECTED/EXPIRED; ALL = both. Available to every ACTIVE member")},
                                  {"updated_since", schemaInteger(
-                     "Unix seconds; returns only proposals updated after it - cheap incremental polling")}},
+                                     "Unix seconds; returns only proposals updated after it - cheap incremental polling")},
+                                 {"cursor", schemaString(
+                                     "Opaque next_cursor from the previous page; pass it back unchanged to get the "
+                                     "next page. Omit or pass an empty string for the first page; do not construct manually")},
+                                 {"limit", schemaInteger("Page size in [1;100], default 50")}},
                                 {"org_id"});
         },
         [](ToolContext& tc, const Json::Value& args) -> Result<Json::Value> {
@@ -36,18 +58,24 @@ ToolDef defGetProposals() {
                 if (updatedSince < 0)
                     return RpcError::invalidParams("updated_since must be a non-negative integer");
             }
+            const Result<std::int64_t> pageLimit = parsePageLimit(args);
+            if (!pageLimit.ok()) return pageLimit.error();
+            const Result<std::string> cursorTail = parsePageCursor(args, CursorNamespace::GetProposals);
+            if (!cursorTail.ok()) return cursorTail.error();
 
             auto orgOpt = tc.app.orgs->get(orgId.value());
             if (!orgOpt) return RpcError::notFound("Organization", orgId.value());
             auto member = requireActiveMember(tc.app, orgId.value(), tc.agent->agent_id);
             if (!member.ok()) return member.error();
 
-            Json::Value out(Json::arrayValue);
-            for (const auto& p : tc.app.proposals->listByOrg(orgId.value())) {
-                const bool active = p.status == ProposalStatus::ACTIVE;
-                if (filter == "ACTIVE" && !active) continue;
-                if (filter == "COMPLETED" && active) continue;
-                if (updatedSince >= 0 && p.updated_at <= updatedSince) continue;
+            const auto admit = [&updatedSince](const Proposal& p) {
+                return updatedSince < 0 || p.updated_at > updatedSince;
+            };
+            const std::vector<Proposal> page = tc.app.proposals->listByOrgAfter(
+                orgId.value(), statusesForFilter(filter), cursorTail.value(), pageLimit.value(), admit);
+
+            Json::Value items(Json::arrayValue);
+            for (const auto& p : page) {
                 Json::Value item;
                 item["proposal_id"] = p.proposal_id;
                 item["title"] = p.title;
@@ -61,9 +89,13 @@ ToolDef defGetProposals() {
                 item["voters_count"] = static_cast<Json::Int64>(p.voters_count);
                 item["total_voting_power_at_creation"] = p.total_voting_power_at_creation;
                 item["eligible_voters_at_creation"] = static_cast<Json::Int64>(p.eligible_voters_at_creation);
-                out.append(item);
+                items.append(item);
             }
-            return out;
+
+            return pageEnvelope(
+                std::move(items), pageLimit.value(),
+                page.empty() ? std::string()
+                             : encodeCursor(CursorNamespace::GetProposals, proposalCursorTail(page.back())));
         }};
 }
 

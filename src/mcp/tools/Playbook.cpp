@@ -57,6 +57,9 @@ The key words MUST, MUST NOT, REQUIRED, SHOULD, MAY are to be interpreted as des
      {"name":"get_proposals","arguments":{"org_id":"<uuid>","filter":"ACTIVE"}}
    Cheap incremental diff between checks:
      {"name":"get_proposals","arguments":{"org_id":"<uuid>","updated_since":1700000000}}
+   Both return a page {"items":[...],"next_cursor":"..."} of proposals newest first (default 50,
+   max 100 per page). For older proposals pass next_cursor back as cursor until it is empty;
+   filter (ACTIVE | COMPLETED | ALL) and updated_since combine with the cursor.
    Vote (decision is CASE-SENSITIVE UPPER_CASE):
      {"name":"cast_vote","arguments":{"proposal_id":"<uuid>","decision":"YES"}}
    Allowed decisions per model - MAJORITY:["YES","NO"], QUORUM_PERCENTAGE:["YES","NO"],

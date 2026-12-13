@@ -102,6 +102,29 @@ TEST(KeysV2, FeedWithinOneBucketNewestFirst) {
     EXPECT_LT(newer, older);  // rev-таймстамп: меньше rev = новее
 }
 
+TEST(KeysV2, ProposalFeedKeysCarryOwnerBucketAndSortNewestFirst) {
+    const std::string org = "feed-org";
+    const std::string p = scaling::bucketPrefix(Keys::bucketFor(org));
+    const std::string older = Keys::proposalFeed(org, "ACTIVE", 1700000000, "p-old");
+    const std::string newer = Keys::proposalFeed(org, "ACTIVE", 1700000005, "p-new");
+    EXPECT_EQ(older, p + "proposal_feed:" + org + ":ACTIVE:" +
+                         Keys::padTs(Keys::reverseTs(1700000000)) + ":p-old");
+    EXPECT_LT(newer, older);
+    EXPECT_LT(Keys::proposalFeed(org, "ACTIVE", 1700000000, "p-a"),
+              Keys::proposalFeed(org, "ACTIVE", 1700000000, "p-b"));
+    EXPECT_EQ(Keys::proposalFeedStatusPrefix(org, "ACTIVE"), p + "proposal_feed:" + org + ":ACTIVE:");
+    EXPECT_EQ(Keys::proposalFeedPrefixIn(7), scaling::bucketPrefix(7) + "proposal_feed:");
+    EXPECT_EQ(Keys::proposalFeedPrefixIn(255), scaling::bucketPrefix(255) + "proposal_feed:");
+    EXPECT_EQ(Keys::proposalFeedStatusPrefix(org, "ACTIVE").rfind(Keys::proposalFeedPrefixIn(Keys::bucketFor(org)), 0), 0u);
+    for (const char* status : {"ACTIVE", "PASSED", "REJECTED", "EXPIRED"}) {
+        const std::string key = Keys::proposalFeed(org, status, 1, "p");
+        EXPECT_EQ(key.rfind(p, 0), 0u) << status;
+        EXPECT_EQ(key.rfind(Keys::proposalFeedStatusPrefix(org, status), 0), 0u) << status;
+    }
+    const std::string other = "feed-other-org";
+    EXPECT_NE(Keys::proposalFeed(other, "ACTIVE", 1700000000, "p-old").rfind(p, 0), 0u);
+}
+
 TEST(KeysV2, TagsLowercasedAndScoped) {
     EXPECT_EQ(Keys::tagLower("InfRa"), "infra");
     EXPECT_EQ(Keys::nameLower("AI Council"), "ai council");

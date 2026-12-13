@@ -75,7 +75,7 @@ TEST(ConfigDelta, SharesOnlyDeltaOnConsentOrgRejected) {
     Json::Value listArgs;
     listArgs["org_id"] = orgId;
     Json::Value listing = h->call("get_proposals", listArgs, &creator);
-    EXPECT_EQ(listing.size(), 0u);
+    EXPECT_EQ(listing["items"].size(), 0u);
 
     // Конфигурация организации не изменилась.
     auto org = h->app->orgs->get(orgId);

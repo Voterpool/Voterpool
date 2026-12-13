@@ -517,7 +517,7 @@ TEST(MultiAgentRegression, FilterAllAvailableToNonAdminActiveMemberAndSearchFind
     gp["filter"] = "ALL";
     Json::Value envList = call("get_proposals", gp, plainMember.auth());
     ASSERT_FALSE(isErr(envList)) << envList.toStyledString();
-    EXPECT_EQ(res(envList).size(), 2u);
+    EXPECT_EQ(res(envList)["items"].size(), 2u);
 
     // Поиск по точному имени находит организацию (регрессия пункта #8).
     Json::Value q;
@@ -554,7 +554,7 @@ TEST(MultiAgentRegression, ExpiredProposalAggregatesConsistentBetweenListAndCard
     Json::Value lp;
     lp["org_id"] = org.id;
     lp["filter"] = "COMPLETED";
-    Json::Value listed = res(call("get_proposals", lp, e.auth()));
+    Json::Value listed = res(call("get_proposals", lp, e.auth()))["items"];
     bool saw = false;
     for (const auto& item : listed) {
         if (item["proposal_id"].asString() != prop) continue;

@@ -335,7 +335,7 @@ TEST(E2eOnboarding, FullAutonomousOnboardingMetaOnlyClient) {
     sinceArgs["org_id"] = orgId;
     sinceArgs["filter"] = "COMPLETED";
     sinceArgs["updated_since"] = tBeforeCreate;
-    Json::Value completed = unwrap(callWith("get_proposals", sinceArgs, {}, false, m.token));
+    Json::Value completed = unwrap(callWith("get_proposals", sinceArgs, {}, false, m.token))["items"];
     bool foundClosed = false;
     for (const auto& p : completed) {
         if (p["proposal_id"].asString() == pid && p["status"].asString() == "PASSED") foundClosed = true;

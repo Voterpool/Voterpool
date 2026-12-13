@@ -214,8 +214,9 @@ TEST(BucketMigration, MigratesPopulatedDatabaseAndPreservesRecords) {
     }
     auto app = openAppAt(dir);
 
-    // Версия схемы = 3.
-    EXPECT_EQ(app->db->get("default", kSchemaVersionKey).value_or(""), "3");
+    // Версия схемы = текущей версии бинарника (цепочка v2→v3→v4).
+    EXPECT_EQ(app->db->get("default", kSchemaVersionKey).value_or(""),
+              std::to_string(VOTERPOOL_SCHEMA_VERSION));
 
     // Данные читаются инструментами через порты.
     AgentContext admin{"aaaaaaaa-0000-4000-8000-000000000001", "NATIVE", false};
@@ -340,7 +341,8 @@ TEST(BucketMigration, DryRunLeavesDatabaseUntouchedAndReports) {
     std::int64_t total = 0;
     for (const auto& [cf, n] : mgr.dryRunReport()) total += n;
     EXPECT_GT(total, 0) << "dry-run должен репортить переносимые записи";
-    EXPECT_EQ(mgr.dryRunReport().size(), 6u);  // шесть затронутых CF
+    // Шесть CF шага v2→v3 плюс cf_proposals шага v3→v4 (dry-run превьюит всю цепочку).
+    EXPECT_EQ(mgr.dryRunReport().size(), 7u);
     db.close();
 
     EXPECT_EQ(dumpDir(dir), before) << "dry-run изменил базу";

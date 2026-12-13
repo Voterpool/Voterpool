@@ -148,7 +148,7 @@ TEST(E2eFlow, FullAgentLifecycleThroughHttp) {
     Json::Value completedArgs;
     completedArgs["org_id"] = orgId;
     completedArgs["filter"] = "COMPLETED";
-    Json::Value completed = unwrap(call("get_proposals", completedArgs, admin.auth()));
+    Json::Value completed = unwrap(call("get_proposals", completedArgs, admin.auth()))["items"];
     bool foundClosed = false;
     for (const auto& p : completed) {
         if (p["proposal_id"].asString() == proposalId &&

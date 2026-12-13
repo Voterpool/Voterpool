@@ -60,7 +60,7 @@ TEST(ConsentFlow, FullCircleWithAbstainPassesOnLastVote) {
                                 a["filter"] = "ACTIVE";
                                 return a;
                             }(),
-                            &c.creator);
+                            &c.creator)["items"];
     ASSERT_EQ(listed.size(), 1u);
     EXPECT_EQ(listed[0]["voters_count"].asInt64(), 2);
     EXPECT_EQ(listed[0]["eligible_voters_at_creation"].asInt64(), 3);
@@ -150,7 +150,7 @@ TEST(ConsentFlow, LateJoinerVoteCountsTowardFrozenHeadCount) {
                                 a["filter"] = "ACTIVE";
                                 return a;
                             }(),
-                            &c.creator);
+                            &c.creator)["items"];
     ASSERT_EQ(active.size(), 1u);
     EXPECT_EQ(active[0]["voters_count"].asInt64(), 1) << "голос новичка принят";
     EXPECT_EQ(active[0]["eligible_voters_at_creation"].asInt64(), 2)

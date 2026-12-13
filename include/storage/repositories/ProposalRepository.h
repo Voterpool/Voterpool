@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -22,10 +23,17 @@ public:
     std::optional<Proposal> get(const std::string& orgId, const std::string& proposalId);
     void remove(rocksdb::WriteBatch& batch, const std::string& orgId, const std::string& proposalId);
     std::vector<Proposal> listByOrg(const std::string& orgId);
+    std::vector<Proposal> listByOrgAfter(const std::string& orgId,
+                                         const std::vector<ProposalStatus>& statuses,
+                                         const std::string& cursorTail, std::int64_t limit,
+                                         const std::function<bool(const Proposal&)>& admit);
     std::vector<Proposal> listByOrgAll();
 
     void addActiveIndex(rocksdb::WriteBatch& batch, const Proposal& p);
     void removeActiveIndex(rocksdb::WriteBatch& batch, const Proposal& p);
+    void addFeedIndex(rocksdb::WriteBatch& batch, const Proposal& p);
+    void moveFeedIndex(rocksdb::WriteBatch& batch, ProposalStatus previous, const Proposal& p);
+    bool rebuildFeedIndex(std::size_t& restored);
     void addLookup(rocksdb::WriteBatch& batch, const Proposal& p);
     std::string lookupOrg(const std::string& proposalId);
     std::int64_t countActiveGauge() const { return activeCount_.load(std::memory_order_relaxed); }

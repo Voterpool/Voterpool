@@ -49,6 +49,7 @@ add_executable(voterpool_integration_tests
     integration/test_search_feed_pages.cpp
     integration/test_agent_orgs_pages.cpp
     integration/test_whoami_pages.cpp
+    integration/test_proposals_pages.cpp
 )
 target_link_libraries(voterpool_integration_tests PRIVATE voterpool_core GTest::gtest_main)
 

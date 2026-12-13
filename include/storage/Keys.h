@@ -123,6 +123,19 @@ inline std::string orgFeedActivePrefixIn(int bucket) {
     return scoped(bucket, "org_feed:ACTIVE:");
 }
 
+inline std::string proposalFeed(const std::string& orgId, const std::string& status,
+                                std::int64_t createdSec, const std::string& proposalId) {
+    return scoped(bucketFor(orgId),
+                  "proposal_feed:" + orgId + ":" + status + ":" + padTs(reverseTs(createdSec)) +
+                      ":" + proposalId);
+}
+inline std::string proposalFeedStatusPrefix(const std::string& orgId, const std::string& status) {
+    return scoped(bucketFor(orgId), "proposal_feed:" + orgId + ":" + status + ":");
+}
+inline std::string proposalFeedPrefixIn(int bucket) {
+    return scoped(bucket, "proposal_feed:");
+}
+
 inline std::string tagLower(std::string tag) {
     for (auto& c : tag) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return tag;

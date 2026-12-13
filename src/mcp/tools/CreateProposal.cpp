@@ -175,6 +175,7 @@ ToolDef defCreateProposal() {
             rocksdb::WriteBatch batch;
             tc.app.proposals->put(batch, p);
             tc.app.proposals->addActiveIndex(batch, p);
+            tc.app.proposals->addFeedIndex(batch, p);
             tc.app.proposals->addLookup(batch, p);
             if (!tc.app.db->commit(batch)) return RpcError::internal("Storage write failed");
 

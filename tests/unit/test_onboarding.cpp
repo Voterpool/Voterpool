@@ -239,7 +239,7 @@ TEST(OnboardingUnit, UpdatedSinceValidationAndFiltering) {
     // updated_at присутствует в каждом элементе.
     Json::Value all;
     all["org_id"] = orgId;
-    Json::Value items = h->call("get_proposals", all, &admin);
+    Json::Value items = h->call("get_proposals", all, &admin)["items"];
     ASSERT_EQ(items.size(), 1u);
     EXPECT_TRUE(items[0].isMember("updated_at"));
     EXPECT_EQ(items[0]["proposal_id"].asString(), pid);
@@ -248,17 +248,17 @@ TEST(OnboardingUnit, UpdatedSinceValidationAndFiltering) {
     // t0-1 включает.
     Json::Value fresh = all;
     fresh["updated_since"] = t0;
-    EXPECT_EQ(h->call("get_proposals", fresh, &admin).size(), 0u);
+    EXPECT_EQ(h->call("get_proposals", fresh, &admin)["items"].size(), 0u);
     Json::Value earlier = all;
     earlier["updated_since"] = t0 - 1;
-    EXPECT_EQ(h->call("get_proposals", earlier, &admin).size(), 1u);
+    EXPECT_EQ(h->call("get_proposals", earlier, &admin)["items"].size(), 1u);
 
     // Голос сдвигает updated_at вперёд -> попадает в updated_since = t0+1.
     h->clock.advanceSeconds(2);
     vote(*h, admin, pid, "YES");
     Json::Value later = all;
     later["updated_since"] = t0 + 1;
-    EXPECT_EQ(h->call("get_proposals", later, &admin).size(), 1u);
+    EXPECT_EQ(h->call("get_proposals", later, &admin)["items"].size(), 1u);
 }
 
 TEST(OnboardingUnit, ListPendingMembersRightsAndSorting) {

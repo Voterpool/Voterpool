@@ -144,14 +144,14 @@ TEST(OnboardingFlow, TtlCloseUpdatesUpdatedAtAndFeedsUpdatedSince) {
     args["org_id"] = orgId;
     args["filter"] = "COMPLETED";
     args["updated_since"] = tCreate + 1;
-    Json::Value items = h->call("get_proposals", args, &admin);
+    Json::Value items = h->call("get_proposals", args, &admin)["items"];
     ASSERT_EQ(items.size(), 1u);
     EXPECT_EQ(items[0]["proposal_id"].asString(), pid);
     EXPECT_EQ(items[0]["updated_at"].asInt64(), tClose);
 
     // updated_since после закрытия -> пусто.
     args["updated_since"] = tClose + 1;
-    EXPECT_EQ(h->call("get_proposals", args, &admin).size(), 0u);
+    EXPECT_EQ(h->call("get_proposals", args, &admin)["items"].size(), 0u);
 }
 
 TEST(OnboardingFlow, EarlyConsensusCloseShiftsUpdatedAt) {
@@ -185,7 +185,7 @@ TEST(OnboardingFlow, EarlyConsensusCloseShiftsUpdatedAt) {
     args["org_id"] = orgId;
     args["filter"] = "COMPLETED";
     args["updated_since"] = tCreate + 1;
-    Json::Value items = h->call("get_proposals", args, &a1);
+    Json::Value items = h->call("get_proposals", args, &a1)["items"];
     ASSERT_EQ(items.size(), 1u);
     EXPECT_EQ(items[0]["proposal_id"].asString(), pid);
 }

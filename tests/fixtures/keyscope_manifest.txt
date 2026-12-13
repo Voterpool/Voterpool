@@ -22,6 +22,9 @@ activeProposalPrefixIn scoped
 activeProposalEntryIn scoped
 orgFeed scoped
 orgFeedActivePrefixIn scoped
+proposalFeed scoped
+proposalFeedStatusPrefix scoped
+proposalFeedPrefixIn scoped
 tagLower system
 tag scoped
 tagPrefixIn scoped

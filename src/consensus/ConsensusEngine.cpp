@@ -67,9 +67,11 @@ void ConsensusEngine::emitClosed(const Proposal& p, const ClosedInfo& info) {
 
 void ConsensusEngine::finalizeLocked(rocksdb::WriteBatch& batch, Proposal& p, ProposalStatus finalStatus,
                                      ClosedInfo& info) {
+    const ProposalStatus previous = p.status;
     p.status = finalStatus;
     p.updated_at = d_.clock->nowSec();
     d_.proposals->removeActiveIndex(batch, p);
+    d_.proposals->moveFeedIndex(batch, previous, p);
 
     info.closed = true;
     info.status = finalStatus;
@@ -475,10 +477,12 @@ Result<DissolveOutcome> ConsensusEngine::dissolveOrganization(const std::string&
                 auto fresh = d_.proposals->get(orgId, id);
                 if (!fresh || fresh->status != ProposalStatus::ACTIVE) continue;
                 Proposal& pr = *fresh;
+                const ProposalStatus previous = pr.status;
                 pr.status = ProposalStatus::EXPIRED;
                 pr.updated_at = d_.clock->nowSec();
                 d_.proposals->put(batch, pr);
                 d_.proposals->removeActiveIndex(batch, pr);
+                d_.proposals->moveFeedIndex(batch, previous, pr);
                 closedIds.push_back(id);
                 outcome.events.push_back(makeEvent(orgId, "proposal_closed", expiredClosedEvent(pr)));
             }
@@ -538,10 +542,12 @@ Result<DissolveOutcome> ConsensusEngine::dissolveOrganization(const std::string&
             auto fresh = d_.proposals->get(orgId, id);
             if (!fresh || fresh->status != ProposalStatus::ACTIVE) continue;
             Proposal& pr = *fresh;
+            const ProposalStatus previous = pr.status;
             pr.status = ProposalStatus::EXPIRED;
             pr.updated_at = d_.clock->nowSec();
             d_.proposals->put(batch, pr);
             d_.proposals->removeActiveIndex(batch, pr);
+            d_.proposals->moveFeedIndex(batch, previous, pr);
             closedIds.push_back(id);
             outcome.events.push_back(makeEvent(orgId, "proposal_closed", expiredClosedEvent(pr)));
         }
