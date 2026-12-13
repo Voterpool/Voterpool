@@ -3,27 +3,73 @@
 #include "storage/BucketMerge.h"
 #include "storage/Keys.h"
 
+#include <algorithm>
+#include <cctype>
+#include <utility>
+
 namespace voterpool {
 
-void IndexRepository::addPending(rocksdb::WriteBatch& batch, const std::string& orgId, const std::string& agentId, const std::string& ts) {
-    db_.put(batch, "cf_indexes", Keys::pending(orgId, agentId), ts);
+namespace {
+
+constexpr std::size_t kPendingTsWidth = 19;
+
+bool pendingTailAgent(const std::string& tail, std::string& agentId) {
+    if (tail.size() <= kPendingTsWidth + 1 || tail[kPendingTsWidth] != ':') return false;
+    const auto digitsEnd = tail.begin() + static_cast<std::ptrdiff_t>(kPendingTsWidth);
+    if (!std::all_of(tail.begin(), digitsEnd,
+                     [](unsigned char c) { return std::isdigit(c) != 0; })) {
+        return false;
+    }
+    agentId = tail.substr(kPendingTsWidth + 1);
+    return true;
 }
 
-void IndexRepository::removePending(rocksdb::WriteBatch& batch, const std::string& orgId, const std::string& agentId) {
-    db_.remove(batch, "cf_indexes", Keys::pending(orgId, agentId));
+}  // namespace
+
+void IndexRepository::addPending(rocksdb::WriteBatch& batch, const std::string& orgId,
+                                 std::int64_t requestedAtSec, const std::string& agentId) {
+    db_.put(batch, "cf_indexes", Keys::pending(orgId, requestedAtSec, agentId), "");
 }
 
-bool IndexRepository::hasPending(const std::string& orgId, const std::string& agentId) {
-    return db_.get("cf_indexes", Keys::pending(orgId, agentId)).has_value();
+void IndexRepository::removePending(rocksdb::WriteBatch& batch, const std::string& orgId,
+                                    std::int64_t requestedAtSec, const std::string& agentId) {
+    db_.remove(batch, "cf_indexes", Keys::pending(orgId, requestedAtSec, agentId));
+}
+
+bool IndexRepository::hasPending(const std::string& orgId, std::int64_t requestedAtSec,
+                                 const std::string& agentId) {
+    return db_.get("cf_indexes", Keys::pending(orgId, requestedAtSec, agentId)).has_value();
 }
 
 std::vector<std::string> IndexRepository::listPending(const std::string& orgId) {
     std::vector<std::string> out;
+    const std::string prefix = Keys::pendingPrefix(orgId);
     auto it = db_.newIterator("cf_indexes");
-    for (it->Seek(Keys::pendingPrefix(orgId)); it->Valid(); it->Next()) {
-        std::string k = it->key().ToString();
-        if (k.rfind(Keys::pendingPrefix(orgId), 0) != 0) break;
-        out.push_back(k.substr(Keys::pendingPrefix(orgId).size()));
+    for (it->Seek(prefix); it->Valid(); it->Next()) {
+        const std::string key = it->key().ToString();
+        if (key.rfind(prefix, 0) != 0) break;
+        std::string agentId;
+        if (pendingTailAgent(key.substr(prefix.size()), agentId)) out.push_back(std::move(agentId));
+    }
+    return out;
+}
+
+std::vector<Membership> IndexRepository::listPendingAfter(const std::string& orgId,
+                                                          const std::string& cursorTail,
+                                                          std::int64_t limit,
+                                                          const MembershipResolver& resolve) {
+    std::vector<BucketMergeScan::Range> ranges;
+    ranges.push_back(BucketMergeScan::Range{Keys::pendingPrefix(orgId)});
+    std::vector<Membership> out;
+    BucketMergeScan scan(db_, "cf_indexes", std::move(ranges), cursorTail);
+    BucketMergeScan::Entry entry;
+    while (static_cast<std::int64_t>(out.size()) < limit && scan.next(entry)) {
+        std::string agentId;
+        if (!pendingTailAgent(entry.tail, agentId)) continue;
+        std::optional<Membership> membership;
+        if (resolve) membership = resolve(agentId);
+        if (!membership || membership->status != MemberStatus::PENDING) continue;
+        out.push_back(std::move(*membership));
     }
     return out;
 }

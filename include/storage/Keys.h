@@ -14,7 +14,7 @@
 //     b{NNN}:org:{id}:member:{agent}
 //     b{NNN}:org:{id}:proposal:{pid}[:vote:{agent}]
 //     b{NNN}:audit:{org}:*
-//     b{NNN}:pending:{org}:{agent}
+//     b{NNN}:pending:{org}:{ts}:{agent}
 //     b{NNN}:join_limit:{org}:{yyyymmdd}
 //     b{NNN}:tag:{tag}:{org}
 //     b{NNN}:category:{cat}:{org}
@@ -84,17 +84,19 @@ inline std::string auditPrefix(const std::string& orgId) {
     return scoped(bucketFor(orgId), "audit:" + orgId + ":");
 }
 
-inline std::string pending(const std::string& orgId, const std::string& agentId) {
-    return scoped(bucketFor(orgId), "pending:" + orgId + ":" + agentId);
-}
-inline std::string pendingPrefix(const std::string& orgId) {
-    return scoped(bucketFor(orgId), "pending:" + orgId + ":");
-}
-
 inline std::string padTs(std::int64_t ts) {
     char buf[32];
     snprintf(buf, sizeof(buf), "%019lld", static_cast<long long>(ts));
     return buf;
+}
+
+inline std::string pending(const std::string& orgId, std::int64_t requestedAtSec,
+                           const std::string& agentId) {
+    return scoped(bucketFor(orgId),
+                  "pending:" + orgId + ":" + padTs(requestedAtSec) + ":" + agentId);
+}
+inline std::string pendingPrefix(const std::string& orgId) {
+    return scoped(bucketFor(orgId), "pending:" + orgId + ":");
 }
 
 inline std::string activeProposal(const std::string& orgId, std::int64_t expiresAt,

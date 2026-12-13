@@ -135,7 +135,7 @@ void ConsensusEngine::finalizeLocked(rocksdb::WriteBatch& batch, Proposal& p, Pr
                 mOpt->status = MemberStatus::ACTIVE;
                 mOpt->updated_at = p.updated_at;
                 d_.orgs->putMembership(batch, *mOpt);
-                d_.indexes->removePending(batch, p.org_id, targetId);
+                d_.indexes->removePending(batch, p.org_id, mOpt->created_at, targetId);
                 d_.indexes->incrementJoinLimit(batch, p.org_id, d_.clock->nowSec());
                 orgOpt->total_voting_power += mOpt->voting_power;
                 orgOpt->updated_at = p.updated_at;

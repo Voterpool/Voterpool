@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <optional>
 
 namespace voterpool {
 
@@ -117,6 +118,45 @@ constexpr const char* kMigrate3Cfs[] = {"cf_organizations", "cf_memberships",
                                         "cf_proposals",     "cf_votes",
                                         "cf_indexes",       "cf_agent_orgs"};
 
+struct LegacyPendingRequest {
+    std::string orgId;
+    std::string agentId;
+};
+
+bool hasBucketPrefix(const std::string& key) {
+    return key.size() > 5 && key[0] == 'b' &&
+           std::isdigit(static_cast<unsigned char>(key[1])) &&
+           std::isdigit(static_cast<unsigned char>(key[2])) &&
+           std::isdigit(static_cast<unsigned char>(key[3])) && key[4] == ':';
+}
+
+std::optional<LegacyPendingRequest> legacyPendingRequest(const std::string& key) {
+    constexpr char kFamily[] = "pending:";
+    const std::size_t start = hasBucketPrefix(key) ? 5 : 0;
+    if (key.compare(start, sizeof(kFamily) - 1, kFamily) != 0) return std::nullopt;
+    const std::string rest = key.substr(start + sizeof(kFamily) - 1);
+    const std::size_t sep = rest.find(':');
+    if (sep == std::string::npos || sep == 0 || sep + 1 == rest.size()) return std::nullopt;
+    if (rest.find(':', sep + 1) != std::string::npos) return std::nullopt;
+    return LegacyPendingRequest{rest.substr(0, sep), rest.substr(sep + 1)};
+}
+
+std::optional<std::string> pendingMembershipRaw(RocksDBWrapper& db,
+                                                const LegacyPendingRequest& request) {
+    if (auto value = db.get("cf_memberships", Keys::membership(request.orgId, request.agentId))) {
+        return value;
+    }
+    return db.get("cf_memberships", "org:" + request.orgId + ":member:" + request.agentId);
+}
+
+std::optional<Membership> deserializeMembershipChecked(const std::string& raw) {
+    try {
+        return Codec::deserializeMembership(raw);
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
 }  // namespace
 
 bool SchemaManager::migrateTo(int from, int to) {
@@ -134,6 +174,16 @@ bool SchemaManager::migrateTo(int from, int to) {
     }
     if (from == 3 && to == 4) {
         if (!migrateTo4(records)) return false;
+        if (dryRun_) return true;
+        if (!writeVersion(to)) return false;
+        MetricsRegistry::instance().incCounter(
+            "voterpool_schema_migration_records_total",
+            {{"from", std::to_string(from)}, {"to", std::to_string(to)}}, records);
+        spdlog::info("Migrating schema v{} -> v{} done ({} records)", from, to, records);
+        return true;
+    }
+    if (from == 4 && to == 5) {
+        if (!migrateTo5(records)) return false;
         if (dryRun_) return true;
         if (!writeVersion(to)) return false;
         MetricsRegistry::instance().incCounter(
@@ -342,6 +392,59 @@ bool SchemaManager::migrateTo4(std::int64_t& records) {
         if (!p) return false;
         db_.put(batch, "cf_indexes",
                 Keys::proposalFeed(p->org_id, toString(p->status), p->created_at, p->proposal_id), "");
+        ++batched;
+        ++records;
+        if (batched >= 10000) {
+            if (!db_.commit(batch)) return false;
+            batch.Clear();
+            batched = 0;
+        }
+    }
+    if (batched > 0 && !db_.commit(batch)) return false;
+    return true;
+}
+
+bool SchemaManager::migrateTo5(std::int64_t& records) {
+    std::int64_t legacy = 0;
+    {
+        auto it = db_.newIterator("cf_indexes");
+        for (it->SeekToFirst(); it->Valid(); it->Next()) {
+            const std::string key = it->key().ToString();
+            const auto request = legacyPendingRequest(key);
+            if (!request) continue;
+            ++legacy;
+            const auto raw = pendingMembershipRaw(db_, *request);
+            if (raw && !deserializeMembershipChecked(*raw)) {
+                spdlog::critical(
+                    "Schema migration v4 -> v5 aborted: membership of pending request '{}' is not valid; "
+                    "restore this key from checkpoint or remove it, then restart",
+                    key);
+                return false;
+            }
+        }
+    }
+    if (dryRun_) {
+        dryRunReport_.emplace_back("cf_indexes", legacy);
+        spdlog::info("[dry-run] cf_indexes: {} pending requests would be re-keyed", legacy);
+        spdlog::info("[dry-run] total {} records; database NOT modified", legacy);
+        return true;
+    }
+
+    rocksdb::WriteBatch batch;
+    int batched = 0;
+    auto it = db_.newIterator("cf_indexes");
+    for (it->SeekToFirst(); it->Valid(); it->Next()) {
+        const std::string key = it->key().ToString();
+        const auto request = legacyPendingRequest(key);
+        if (!request) continue;
+        const auto raw = pendingMembershipRaw(db_, *request);
+        if (raw) {
+            const auto membership = deserializeMembershipChecked(*raw);
+            if (!membership) return false;
+            db_.put(batch, "cf_indexes",
+                    Keys::pending(request->orgId, membership->created_at, request->agentId), "");
+        }
+        db_.remove(batch, "cf_indexes", key);
         ++batched;
         ++records;
         if (batched >= 10000) {

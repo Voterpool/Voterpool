@@ -409,11 +409,12 @@ TEST(Migration, V3PopulatedDatabaseIndexedOncePerProposal) {
 
     MetricsRegistry::instance().resetForTests();
     auto app = openAppAt(dir);
-    EXPECT_EQ(app->db->get("default", kSchemaVersionKey).value_or(""), "4");
+    EXPECT_EQ(app->db->get("default", kSchemaVersionKey).value_or(""),
+              std::to_string(VOTERPOOL_SCHEMA_VERSION));
     app.reset();
 
     const DbDump after = dumpDb(dir);
-    EXPECT_EQ(versionOnDisk(after), "4");
+    EXPECT_EQ(versionOnDisk(after), std::to_string(VOTERPOOL_SCHEMA_VERSION));
     EXPECT_EQ(feedKeys(after), expectedFeedKeys(seed));
     for (const auto& s : seed) {
         const std::string key = std::string("cf_proposals\x01") + proposalKey(s);
@@ -433,7 +434,7 @@ TEST(Migration, V3ReopenIsNoOp) {
         auto app = openAppAt(dir);
     }
     const DbDump migrated = dumpDb(dir);
-    ASSERT_EQ(versionOnDisk(migrated), "4");
+    ASSERT_EQ(versionOnDisk(migrated), std::to_string(VOTERPOOL_SCHEMA_VERSION));
     {
         auto app = openAppAt(dir);
     }
@@ -552,9 +553,11 @@ TEST(Migration, V3DryRunLeavesDatabaseUntouchedAndReportsCount) {
     ASSERT_TRUE(db.open());
     SchemaManager mgr(db, /*dryRun=*/true);
     EXPECT_EQ(mgr.run(), SchemaGateResult::kUpToDate);
-    ASSERT_EQ(mgr.dryRunReport().size(), 1u);
+    ASSERT_EQ(mgr.dryRunReport().size(), 2u);
     EXPECT_EQ(mgr.dryRunReport()[0].first, "cf_proposals");
     EXPECT_EQ(mgr.dryRunReport()[0].second, 8);
+    EXPECT_EQ(mgr.dryRunReport()[1].first, "cf_indexes");
+    EXPECT_EQ(mgr.dryRunReport()[1].second, 0);
     db.close();
 
     EXPECT_EQ(dumpDb(dir), before);
@@ -586,4 +589,301 @@ TEST(Migration, V3CorruptProposalIsFatalBeforeWrites) {
     DbHealth::instance().reset();
     EXPECT_EQ(versionOnDisk(dumpDb(dir)), "3");
     std::filesystem::remove_all(dir);
+}
+
+namespace {
+
+struct SeededRequest {
+    std::string orgId;
+    std::string agentId;
+    std::int64_t requestedAt = 0;
+};
+
+struct V4Seed {
+    std::vector<SeededRequest> requests;
+    SeededRequest orphan;
+};
+
+std::string legacyPendingKey(const SeededRequest& s) {
+    return scaling::scoped(scaling::bucketFor(s.orgId), "pending:" + s.orgId + ":" + s.agentId);
+}
+
+std::string legacyPendingValue(const SeededRequest& s) {
+    return std::to_string(s.requestedAt + 7);
+}
+
+std::string pendingKey(const SeededRequest& s) {
+    return Keys::pending(s.orgId, s.requestedAt, s.agentId);
+}
+
+std::string membershipKey(const SeededRequest& s) {
+    return Keys::membership(s.orgId, s.agentId);
+}
+
+std::string serializedPendingMembership(const SeededRequest& s) {
+    Membership m;
+    m.org_id = s.orgId;
+    m.agent_id = s.agentId;
+    m.role = MemberRole::MEMBER;
+    m.status = MemberStatus::PENDING;
+    m.voting_power = 1.0;
+    m.created_at = s.requestedAt;
+    m.updated_at = s.requestedAt;
+    return Codec::serializeMembership(m);
+}
+
+V4Seed v4Seed() {
+    V4Seed seed;
+    std::int64_t ts = 1700000000;
+    for (const int bucket : {0, 255}) {
+        const std::string orgId = boundaryOrgId(bucket);
+        seed.requests.push_back(SeededRequest{orgId, generateUuidV4(), ts});
+        seed.requests.push_back(SeededRequest{orgId, generateUuidV4(), ts});
+        seed.requests.push_back(SeededRequest{orgId, generateUuidV4(), ts + 9});
+        ts += 100;
+    }
+    seed.orphan = SeededRequest{boundaryOrgId(255), generateUuidV4(), 1700000500};
+    return seed;
+}
+
+void writeRawV4(const std::string& dir, const V4Seed& seed,
+                const std::string& corruptMembershipValue = std::string()) {
+    StorageConfig cfg;
+    cfg.path = dir;
+    RocksDBWrapper db(cfg);
+    ASSERT_TRUE(db.open());
+    rocksdb::WriteBatch batch;
+    db.put(batch, "default", kSchemaVersionKey, "4");
+    for (const auto& s : seed.requests) {
+        const bool corrupt = !corruptMembershipValue.empty() && s.agentId == seed.requests[2].agentId;
+        db.put(batch, "cf_memberships", membershipKey(s),
+               corrupt ? corruptMembershipValue : serializedPendingMembership(s));
+        db.put(batch, "cf_indexes", legacyPendingKey(s), legacyPendingValue(s));
+    }
+    db.put(batch, "cf_indexes", legacyPendingKey(seed.orphan), legacyPendingValue(seed.orphan));
+    ASSERT_TRUE(db.commit(batch));
+    db.close();
+}
+
+std::set<std::string> cfKeys(const DbDump& dump, const char* cf, const std::string& infix) {
+    std::set<std::string> out;
+    for (const auto& [key, value] : dump) {
+        if (key.rfind(std::string(cf) + '\x01', 0) == 0 && key.find(infix) != std::string::npos) {
+            out.insert(key);
+        }
+    }
+    return out;
+}
+
+std::set<std::string> expectedPendingKeys(const V4Seed& seed) {
+    std::set<std::string> out;
+    for (const auto& s : seed.requests) out.insert(std::string("cf_indexes\x01") + pendingKey(s));
+    return out;
+}
+
+}  // namespace
+
+TEST(Migration, V4PopulatedDatabasePendingIndexRekeyedFromMembershipTime) {
+    const V4Seed seed = v4Seed();
+    ASSERT_EQ(seed.requests.size(), 6u);
+    ASSERT_EQ(scaling::bucketFor(seed.requests[0].orgId), 0);
+    ASSERT_EQ(scaling::bucketFor(seed.requests[3].orgId), 255);
+    const std::string dir = tempDbDir();
+    writeRawV4(dir, seed);
+    const DbDump before = dumpDb(dir);
+    ASSERT_EQ(versionOnDisk(before), "4");
+    ASSERT_EQ(cfKeys(before, "cf_indexes", ":pending:").size(), 7u);
+
+    MetricsRegistry::instance().resetForTests();
+    auto app = openAppAt(dir);
+    EXPECT_EQ(app->db->get("default", kSchemaVersionKey).value_or(""), "5");
+    app.reset();
+
+    const DbDump after = dumpDb(dir);
+    EXPECT_EQ(versionOnDisk(after), "5");
+    EXPECT_EQ(cfKeys(after, "cf_indexes", ":pending:"), expectedPendingKeys(seed));
+    for (const auto& s : seed.requests) {
+        const std::string membership = std::string("cf_memberships\x01") + membershipKey(s);
+        ASSERT_EQ(before.count(membership), 1u);
+        ASSERT_EQ(after.count(membership), 1u) << membership;
+        EXPECT_EQ(after.at(membership), before.at(membership)) << membership;
+        EXPECT_FALSE(after.count(std::string("cf_indexes\x01") + legacyPendingKey(s)));
+        EXPECT_EQ(after.at(std::string("cf_indexes\x01") + pendingKey(s)), "");
+        EXPECT_NE(pendingKey(s), legacyPendingKey(s));
+    }
+    EXPECT_FALSE(after.count(std::string("cf_indexes\x01") + legacyPendingKey(seed.orphan)));
+    EXPECT_EQ(after.size(), before.size() - 1);
+    EXPECT_EQ(migrationMetricLine("4", "5"), "7");
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Migration, V4ReopenIsNoOp) {
+    const std::string dir = tempDbDir();
+    writeRawV4(dir, v4Seed());
+    {
+        auto app = openAppAt(dir);
+    }
+    const DbDump migrated = dumpDb(dir);
+    ASSERT_EQ(versionOnDisk(migrated), "5");
+    {
+        auto app = openAppAt(dir);
+    }
+    EXPECT_EQ(dumpDb(dir), migrated);
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Migration, V4ResumeAfterFailedCommitMatchesReference) {
+    const V4Seed seed = v4Seed();
+    const std::string dirFail = tempDbDir();
+    const std::string dirRef = tempDbDir();
+    writeRawV4(dirFail, seed);
+    writeRawV4(dirRef, seed);
+    {
+        auto app = openAppAt(dirRef);
+    }
+    const DbDump reference = dumpDb(dirRef);
+    ASSERT_EQ(cfKeys(reference, "cf_indexes", ":pending:"), expectedPendingKeys(seed));
+
+    {
+        StorageConfig cfg;
+        cfg.path = dirFail;
+        RocksDBWrapper db(cfg);
+        ASSERT_TRUE(db.open());
+        int commits = 0;
+        db.beforeCommitHook = [&commits] { return ++commits > 1 ? false : true; };
+        SchemaManager mgr(db);
+        EXPECT_EQ(mgr.run(), SchemaGateResult::kError);
+        EXPECT_EQ(db.get("default", kSchemaVersionKey).value_or(""), "4");
+        db.beforeCommitHook = nullptr;
+        db.close();
+    }
+    EXPECT_EQ(versionOnDisk(dumpDb(dirFail)), "4");
+    EXPECT_EQ(cfKeys(dumpDb(dirFail), "cf_indexes", ":pending:"), expectedPendingKeys(seed));
+
+    {
+        StorageConfig cfg;
+        cfg.path = dirFail;
+        RocksDBWrapper db(cfg);
+        ASSERT_TRUE(db.open());
+        SchemaManager mgr(db);
+        const auto gate = mgr.run();
+        EXPECT_TRUE(gate == SchemaGateResult::kUpToDate || gate == SchemaGateResult::kMigrated)
+            << "gate=" << static_cast<int>(gate);
+        EXPECT_EQ(mgr.dbVersion(), VOTERPOOL_SCHEMA_VERSION);
+        db.close();
+    }
+    EXPECT_EQ(dumpDb(dirFail), reference);
+
+    {
+        StorageConfig cfg;
+        cfg.path = dirFail;
+        RocksDBWrapper db(cfg);
+        ASSERT_TRUE(db.open());
+        SchemaManager mgr(db);
+        EXPECT_EQ(mgr.run(), SchemaGateResult::kUpToDate);
+        db.close();
+    }
+    EXPECT_EQ(dumpDb(dirFail), reference);
+    std::filesystem::remove_all(dirFail);
+    std::filesystem::remove_all(dirRef);
+}
+
+TEST(Migration, V4ResumeAfterFailedSecondBatchMatchesReference) {
+    V4Seed seed;
+    const std::string orgs[] = {boundaryOrgId(0), boundaryOrgId(255)};
+    for (std::size_t i = 0; i < 10001; ++i) {
+        seed.requests.push_back(SeededRequest{orgs[i % 2], generateUuidV4(),
+                                              1700000000 + static_cast<std::int64_t>(i)});
+    }
+    seed.orphan = SeededRequest{boundaryOrgId(127), generateUuidV4(), 1700000500};
+    const std::string dirFail = tempDbDir();
+    const std::string dirRef = tempDbDir();
+    writeRawV4(dirFail, seed);
+    writeRawV4(dirRef, seed);
+    {
+        auto app = openAppAt(dirRef);
+    }
+    const DbDump reference = dumpDb(dirRef);
+    ASSERT_EQ(cfKeys(reference, "cf_indexes", ":pending:"), expectedPendingKeys(seed));
+
+    {
+        StorageConfig cfg;
+        cfg.path = dirFail;
+        RocksDBWrapper db(cfg);
+        ASSERT_TRUE(db.open());
+        int commits = 0;
+        db.beforeCommitHook = [&commits] { return ++commits > 1 ? false : true; };
+        SchemaManager mgr(db);
+        EXPECT_EQ(mgr.run(), SchemaGateResult::kError);
+        db.beforeCommitHook = nullptr;
+        db.close();
+    }
+    const DbDump partial = dumpDb(dirFail);
+    EXPECT_EQ(versionOnDisk(partial), "4");
+    EXPECT_GE(cfKeys(partial, "cf_indexes", ":pending:").size(), expectedPendingKeys(seed).size());
+
+    {
+        StorageConfig cfg;
+        cfg.path = dirFail;
+        RocksDBWrapper db(cfg);
+        ASSERT_TRUE(db.open());
+        SchemaManager mgr(db);
+        const auto gate = mgr.run();
+        EXPECT_TRUE(gate == SchemaGateResult::kUpToDate || gate == SchemaGateResult::kMigrated)
+            << "gate=" << static_cast<int>(gate);
+        EXPECT_EQ(mgr.dbVersion(), VOTERPOOL_SCHEMA_VERSION);
+        db.close();
+    }
+    EXPECT_EQ(dumpDb(dirFail), reference);
+    std::filesystem::remove_all(dirFail);
+    std::filesystem::remove_all(dirRef);
+}
+
+TEST(Migration, V4DryRunLeavesDatabaseUntouchedAndReportsCount) {
+    const std::string dir = tempDbDir();
+    writeRawV4(dir, v4Seed());
+    const DbDump before = dumpDb(dir);
+
+    StorageConfig cfg;
+    cfg.path = dir;
+    RocksDBWrapper db(cfg);
+    ASSERT_TRUE(db.open());
+    SchemaManager mgr(db, /*dryRun=*/true);
+    EXPECT_EQ(mgr.run(), SchemaGateResult::kUpToDate);
+    ASSERT_EQ(mgr.dryRunReport().size(), 1u);
+    EXPECT_EQ(mgr.dryRunReport()[0].first, "cf_indexes");
+    EXPECT_EQ(mgr.dryRunReport()[0].second, 7);
+    db.close();
+
+    EXPECT_EQ(dumpDb(dir), before);
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Migration, V4CorruptMembershipIsFatalBeforeWrites) {
+    for (const char* corrupt : {"{not-valid-json!!", "{\"created_at\":\"soon\"}"}) {
+        const std::string dir = tempDbDir();
+        writeRawV4(dir, v4Seed(), corrupt);
+        const DbDump before = dumpDb(dir);
+
+        {
+            StorageConfig cfg;
+            cfg.path = dir;
+            RocksDBWrapper db(cfg);
+            ASSERT_TRUE(db.open());
+            SchemaManager mgr(db);
+            EXPECT_EQ(mgr.run(), SchemaGateResult::kError) << corrupt;
+            db.close();
+        }
+        EXPECT_EQ(dumpDb(dir), before) << corrupt;
+        EXPECT_EQ(versionOnDisk(dumpDb(dir)), "4") << corrupt;
+        EXPECT_EQ(cfKeys(before, "cf_indexes", ":pending:").size(), 7u) << corrupt;
+
+        AppConfig cfg;
+        cfg.storage.path = dir;
+        DbHealth::instance().reset();
+        initAppContextExpectThrow(cfg);
+        DbHealth::instance().reset();
+        EXPECT_EQ(versionOnDisk(dumpDb(dir)), "4") << corrupt;
+        std::filesystem::remove_all(dir);
+    }
 }

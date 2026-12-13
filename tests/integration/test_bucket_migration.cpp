@@ -341,8 +341,13 @@ TEST(BucketMigration, DryRunLeavesDatabaseUntouchedAndReports) {
     std::int64_t total = 0;
     for (const auto& [cf, n] : mgr.dryRunReport()) total += n;
     EXPECT_GT(total, 0) << "dry-run должен репортить переносимые записи";
-    // Шесть CF шага v2→v3 плюс cf_proposals шага v3→v4 (dry-run превьюит всю цепочку).
-    EXPECT_EQ(mgr.dryRunReport().size(), 7u);
+    // Шесть CF шага v2→v3, cf_proposals шага v3→v4 и cf_indexes шага v4→v5
+    // (dry-run превьюит всю цепочку, включая заявку legacy-раскладки без префикса).
+    ASSERT_EQ(mgr.dryRunReport().size(), 8u);
+    EXPECT_EQ(mgr.dryRunReport()[6].first, "cf_proposals");
+    EXPECT_EQ(mgr.dryRunReport()[6].second, 2);
+    EXPECT_EQ(mgr.dryRunReport()[7].first, "cf_indexes");
+    EXPECT_EQ(mgr.dryRunReport()[7].second, 1);
     db.close();
 
     EXPECT_EQ(dumpDir(dir), before) << "dry-run изменил базу";

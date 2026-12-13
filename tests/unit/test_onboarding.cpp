@@ -271,7 +271,7 @@ TEST(OnboardingUnit, ListPendingMembersRightsAndSorting) {
 
     Json::Value args;
     args["org_id"] = orgId;
-    // Не-участник -> -32002 (ошибка приходит объектом, успех - массивом).
+    // Не-участник -> -32002.
     Json::Value foreignPending = h->call("list_pending_members", args, &outsider);
     ASSERT_TRUE(foreignPending.isObject()) << "expected error object";
     EXPECT_EQ(foreignPending["__error__"].asInt(), -32002);
@@ -287,13 +287,15 @@ TEST(OnboardingUnit, ListPendingMembersRightsAndSorting) {
     ASSERT_TRUE(h->call("join_organization", args, &c3).isObject());
 
     Json::Value list = h->call("list_pending_members", args, &admin);
-    ASSERT_TRUE(list.isArray()) << list.toStyledString();
-    ASSERT_EQ(list.size(), 3u);
-    EXPECT_EQ(list[0]["agent_id"].asString(), c2.agent_id);  // раньше всех
-    EXPECT_EQ(list[1]["agent_id"].asString(), c1.agent_id);
-    EXPECT_EQ(list[2]["agent_id"].asString(), c3.agent_id);
-    EXPECT_TRUE(list[0].isMember("requested_at"));
-    EXPECT_LT(list[0]["requested_at"].asInt64(), list[1]["requested_at"].asInt64());
+    ASSERT_TRUE(list.isObject()) << list.toStyledString();
+    EXPECT_EQ(list["next_cursor"].asString(), "");
+    Json::Value items = list["items"];
+    ASSERT_EQ(items.size(), 3u);
+    EXPECT_EQ(items[0]["agent_id"].asString(), c2.agent_id);  // раньше всех
+    EXPECT_EQ(items[1]["agent_id"].asString(), c1.agent_id);
+    EXPECT_EQ(items[2]["agent_id"].asString(), c3.agent_id);
+    EXPECT_TRUE(items[0].isMember("requested_at"));
+    EXPECT_LT(items[0]["requested_at"].asInt64(), items[1]["requested_at"].asInt64());
 }
 
 TEST(OnboardingUnit, ApprovedCandidateLeavesPendingList) {
@@ -326,7 +328,7 @@ TEST(OnboardingUnit, ApprovedCandidateLeavesPendingList) {
     Json::Value args;
     args["org_id"] = orgId;
     Json::Value list = h->call("list_pending_members", args, &admin);
-    EXPECT_EQ(list.size(), 0u) << "approved candidate must leave the pending list";
+    EXPECT_EQ(list["items"].size(), 0u) << "approved candidate must leave the pending list";
 
     // Идемпотентный повтор join: уже ACTIVE, не PENDING.
     Json::Value rejoined = h->call("join_organization", joinArgs, &candidate);

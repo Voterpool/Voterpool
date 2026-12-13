@@ -90,7 +90,7 @@ TEST(Actions, ApproveMemberActivatesPendingViaConsensus) {
     auto m = c.h->app->orgs->getMembership(c.orgId, c.candidate.agent_id);
     ASSERT_TRUE(m.has_value());
     EXPECT_EQ(m->status, MemberStatus::ACTIVE);
-    EXPECT_FALSE(c.h->app->indexes->hasPending(c.orgId, c.candidate.agent_id));
+    EXPECT_FALSE(c.h->app->indexes->hasPending(c.orgId, m->created_at, c.candidate.agent_id));
     EXPECT_EQ(c.h->app->indexes->getJoinLimit(c.orgId, 1700000000), 1);
 
     auto org = c.h->app->orgs->get(c.orgId);
@@ -203,7 +203,7 @@ TEST(Actions, FailedCommitOnApproveMemberLeavesNoPartialStateAndRecoversOnce) {
     ASSERT_TRUE(org.has_value());
     EXPECT_DOUBLE_EQ(org->total_voting_power, 1.0) << "инкремент total_voting_power откатился вместе с батчем";
     EXPECT_EQ(c.h->app->indexes->getJoinLimit(c.orgId, 1700000000), 0);
-    EXPECT_TRUE(c.h->app->indexes->hasPending(c.orgId, c.candidate.agent_id));
+    EXPECT_TRUE(c.h->app->indexes->hasPending(c.orgId, m->created_at, c.candidate.agent_id));
     auto p = c.h->app->proposals->get(c.orgId, pid);
     ASSERT_TRUE(p.has_value());
     EXPECT_EQ(p->status, ProposalStatus::ACTIVE) << "предложение осталось ACTIVE — закрытие атомарно отменено";

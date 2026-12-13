@@ -104,7 +104,7 @@ ToolDef defJoinOrganization() {
 
             rocksdb::WriteBatch batch;
             tc.app.identity->recordMembershipLink(batch, m);
-            tc.app.indexes->addPending(batch, orgId.value(), tc.agent->agent_id, std::to_string(now));
+            tc.app.indexes->addPending(batch, orgId.value(), m.created_at, tc.agent->agent_id);
             if (!tc.app.db->commit(batch)) return RpcError::internal("Storage write failed");
 
             Json::Value req;

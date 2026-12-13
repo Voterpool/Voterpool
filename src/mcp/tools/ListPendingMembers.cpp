@@ -1,48 +1,63 @@
+#include "mcp/tools/Pagination.h"
 #include "mcp/tools/ToolHelpers.h"
 
-#include <algorithm>
-
 namespace voterpool::mcp {
+
+namespace {
+
+std::string pendingCursorTail(std::int64_t requestedAt, const std::string& agentId) {
+    return Keys::padTs(requestedAt) + ":" + agentId;
+}
+
+}
 
 ToolDef defListPendingMembers() {
     return ToolDef{
         "list_pending_members",
-        "List PENDING join requests of an organization as [{agent_id, requested_at}] sorted by "
-        "request time. Available to ANY ACTIVE member - approval is consensus-based, so any member "
-        "may raise an APPROVE_MEMBER proposal for a candidate",
-        [] { return schemaObject({{"org_id", schemaString(
-            "UUID of a CLOSED organization where you hold ACTIVE membership")}},
-            {"org_id"}); },
+        "List PENDING join requests of an organization as a page of {agent_id, requested_at} sorted by "
+        "request time (oldest first), with cursor pagination. Available to ANY ACTIVE member - approval is "
+        "consensus-based, so any member may raise an APPROVE_MEMBER proposal for a candidate",
+        [] {
+            return schemaObject({{"org_id", schemaString(
+                "UUID of a CLOSED organization where you hold ACTIVE membership")},
+                {"cursor", schemaString(
+                    "Opaque next_cursor from the previous page; pass it back unchanged to get the next page. "
+                    "Omit or pass an empty string for the first page; do not construct manually")},
+                {"limit", schemaInteger("Page size in [1;100], default 50")}},
+                {"org_id"});
+        },
         [](ToolContext& tc, const Json::Value& args) -> Result<Json::Value> {
             auto orgId = argUuid(args, "org_id");
             if (!orgId.ok()) return orgId.error();
+            const Result<std::int64_t> pageLimit = parsePageLimit(args);
+            if (!pageLimit.ok()) return pageLimit.error();
+            const Result<std::string> cursorTail = parsePageCursor(args, CursorNamespace::ListPendingMembers);
+            if (!cursorTail.ok()) return cursorTail.error();
 
             auto org = loadOrgForOperation(tc.app, orgId.value());
             if (!org.ok()) return org.error();
             auto member = requireActiveMember(tc.app, orgId.value(), tc.agent->agent_id);
             if (!member.ok()) return member.error();
 
-            struct Entry {
-                std::string agentId;
-                std::int64_t requestedAt;
+            const auto resolve = [&tc, &orgId](const std::string& agentId) {
+                return tc.app.orgs->getMembership(orgId.value(), agentId);
             };
-            std::vector<Entry> entries;
-            for (const auto& candidate : tc.app.indexes->listPending(orgId.value())) {
-                auto m = tc.app.orgs->getMembership(orgId.value(), candidate);
-                if (!m || m->status != MemberStatus::PENDING) continue;  // рассинхрон индекса
-                entries.push_back({candidate, m->created_at});
-            }
-            std::sort(entries.begin(), entries.end(),
-                      [](const Entry& a, const Entry& b) { return a.requestedAt < b.requestedAt; });
+            const std::vector<Membership> page =
+                tc.app.indexes->listPendingAfter(orgId.value(), cursorTail.value(), pageLimit.value(), resolve);
 
-            Json::Value out(Json::arrayValue);
-            for (const auto& e : entries) {
+            Json::Value items(Json::arrayValue);
+            for (const auto& m : page) {
                 Json::Value item;
-                item["agent_id"] = e.agentId;
-                item["requested_at"] = static_cast<Json::Int64>(e.requestedAt);
-                out.append(item);
+                item["agent_id"] = m.agent_id;
+                item["requested_at"] = static_cast<Json::Int64>(m.created_at);
+                items.append(item);
             }
-            return out;
+
+            return pageEnvelope(
+                std::move(items), pageLimit.value(),
+                page.empty() ? std::string()
+                             : encodeCursor(CursorNamespace::ListPendingMembers,
+                                            pendingCursorTail(page.back().created_at, page.back().agent_id)));
         }};
 }
 

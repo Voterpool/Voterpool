@@ -280,7 +280,7 @@ TEST(E2eOnboarding, FullAutonomousOnboardingMetaOnlyClient) {
     // 5. H видит заявку (list_pending_members), выносит на консенсус, голосует.
     Json::Value pendArgs;
     pendArgs["org_id"] = orgId;
-    Json::Value pendingList = unwrap(callWith("list_pending_members", pendArgs, h.auth()));
+    Json::Value pendingList = unwrap(callWith("list_pending_members", pendArgs, h.auth()))["items"];
     ASSERT_EQ(pendingList.size(), 1u);
     EXPECT_EQ(pendingList[0]["agent_id"].asString(), m.id);
 

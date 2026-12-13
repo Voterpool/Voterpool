@@ -257,7 +257,7 @@ TEST(MultiAgentClosedCycle, PendingToApproveMemberFlowThroughAllStages) {
     // Заявку видит единственный ACTIVE-участник (админ).
     Json::Value lp;
     lp["org_id"] = org.id;
-    Json::Value pendingForAdmin = res(call("list_pending_members", lp, admin.auth()));
+    Json::Value pendingForAdmin = res(call("list_pending_members", lp, admin.auth()))["items"];
     ASSERT_EQ(pendingForAdmin.size(), 1u);
     EXPECT_EQ(pendingForAdmin[0]["agent_id"].asString(), member.id);
 
@@ -284,7 +284,7 @@ TEST(MultiAgentClosedCycle, PendingToApproveMemberFlowThroughAllStages) {
     // member теперь ACTIVE и видит заявки.
     Json::Value lp2;
     lp2["org_id"] = org.id;
-    Json::Value seenByMember = res(call("list_pending_members", lp2, member.auth()));
+    Json::Value seenByMember = res(call("list_pending_members", lp2, member.auth()))["items"];
     EXPECT_EQ(seenByMember.size(), 0u);
 
     // Кандидат подаёт заявку; её видят ОБА участника.
@@ -294,7 +294,7 @@ TEST(MultiAgentClosedCycle, PendingToApproveMemberFlowThroughAllStages) {
     EXPECT_EQ(res(pendC)["status"].asString(), "PENDING");
     Json::Value lp3;
     lp3["org_id"] = org.id;
-    Json::Value pendingList = res(call("list_pending_members", lp3, member.auth()));
+    Json::Value pendingList = res(call("list_pending_members", lp3, member.auth()))["items"];
     ASSERT_EQ(pendingList.size(), 1u);
     EXPECT_EQ(pendingList[0]["agent_id"].asString(), candidate.id);
 

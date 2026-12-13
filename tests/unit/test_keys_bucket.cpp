@@ -76,7 +76,7 @@ TEST(KeysV2, OrgScopedKeysCarryOwnerBucket) {
     EXPECT_EQ(Keys::vote("o1", "p1", "a2"), p1 + "org:o1:proposal:p1:vote:a2");
     // agent_orgs живёт в БАКЕТЕ ОРГАНИЗАЦИИ, не агента.
     EXPECT_EQ(Keys::agentOrgs("a1", "o9"), p9 + "agent_orgs:a1:o9");
-    EXPECT_EQ(Keys::pending("o1", "a1"), p1 + "pending:o1:a1");
+    EXPECT_EQ(Keys::pending("o1", 1700000000, "a1"), p1 + "pending:o1:" + Keys::padTs(1700000000) + ":a1");
     EXPECT_EQ(Keys::joinLimit("o1", 1700000000), p1 + "join_limit:o1:" + Keys::yyyymmdd(1700000000));
     EXPECT_TRUE(Keys::auditPrefix("o1").rfind(p1 + "audit:o1:", 0) == 0);
 }
@@ -100,6 +100,20 @@ TEST(KeysV2, FeedWithinOneBucketNewestFirst) {
     std::string older = Keys::orgFeed("ACTIVE", 1700000000, "same");
     std::string newer = Keys::orgFeed("ACTIVE", 1799999999, "same");
     EXPECT_LT(newer, older);  // rev-таймстамп: меньше rev = новее
+}
+
+TEST(KeysV2, PendingKeyOrdersByRequestTimeThenAgent) {
+    const std::string org = "pending-org";
+    const std::string prefix = scaling::bucketPrefix(Keys::bucketFor(org));
+    const std::string early = Keys::pending(org, 1700000000, "agent-b");
+    const std::string late = Keys::pending(org, 1700000005, "agent-a");
+
+    EXPECT_EQ(early, prefix + "pending:" + org + ":0000000001700000000:agent-b");
+    EXPECT_EQ(early.rfind(Keys::pendingPrefix(org), 0), 0u);
+    EXPECT_LT(early, late);
+    EXPECT_LT(Keys::pending(org, 1700000000, "agent-a"), early);
+    EXPECT_LT(Keys::pending(org, 1700000000, "agent-a"),
+              Keys::pending(org, 1700000000, "agent-b"));
 }
 
 TEST(KeysV2, ProposalFeedKeysCarryOwnerBucketAndSortNewestFirst) {

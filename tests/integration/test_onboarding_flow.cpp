@@ -42,9 +42,10 @@ TEST(OnboardingFlow, FullClosedOrgJoinLifecycle) {
     Json::Value pendArgs;
     pendArgs["org_id"] = orgId;
     Json::Value pending = h->call("list_pending_members", pendArgs, &admin);
-    ASSERT_EQ(pending.size(), 1u);
-    EXPECT_EQ(pending[0]["agent_id"].asString(), candidate.agent_id);
-    EXPECT_EQ(pending[0]["requested_at"].asInt64(), h->clock.nowSec());
+    ASSERT_EQ(pending["items"].size(), 1u);
+    EXPECT_EQ(pending["next_cursor"].asString(), "");
+    EXPECT_EQ(pending["items"][0]["agent_id"].asString(), candidate.agent_id);
+    EXPECT_EQ(pending["items"][0]["requested_at"].asInt64(), h->clock.nowSec());
 
     // Одобрение через консенсус.
     std::string pid =
@@ -58,7 +59,7 @@ TEST(OnboardingFlow, FullClosedOrgJoinLifecycle) {
     auto membership = h->app->orgs->getMembership(orgId, candidate.agent_id);
     ASSERT_TRUE(membership.has_value());
     EXPECT_EQ(membership->status, MemberStatus::ACTIVE);
-    EXPECT_EQ(h->call("list_pending_members", pendArgs, &admin).size(), 0u);
+    EXPECT_EQ(h->call("list_pending_members", pendArgs, &admin)["items"].size(), 0u);
 
     // Идемпотентный повторный join не создаёт вторую запись.
     Json::Value again = h->call("join_organization", joinArgs, &candidate);

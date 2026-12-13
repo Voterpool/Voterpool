@@ -1,10 +1,12 @@
 #pragma once
 
+#include "domain/Membership.h"
 #include "domain/Organization.h"
 #include "storage/RocksDBWrapper.h"
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -18,12 +20,19 @@ struct FeedEntry {
 
 class IndexRepository {
 public:
+    using MembershipResolver =
+        std::function<std::optional<Membership>(const std::string& agentId)>;
+
     explicit IndexRepository(RocksDBWrapper& db) : db_(db) {}
 
-    void addPending(rocksdb::WriteBatch& batch, const std::string& orgId, const std::string& agentId, const std::string& ts);
-    void removePending(rocksdb::WriteBatch& batch, const std::string& orgId, const std::string& agentId);
-    bool hasPending(const std::string& orgId, const std::string& agentId);
+    void addPending(rocksdb::WriteBatch& batch, const std::string& orgId, std::int64_t requestedAtSec,
+                    const std::string& agentId);
+    void removePending(rocksdb::WriteBatch& batch, const std::string& orgId, std::int64_t requestedAtSec,
+                       const std::string& agentId);
+    bool hasPending(const std::string& orgId, std::int64_t requestedAtSec, const std::string& agentId);
     std::vector<std::string> listPending(const std::string& orgId);
+    std::vector<Membership> listPendingAfter(const std::string& orgId, const std::string& cursorTail,
+                                             std::int64_t limit, const MembershipResolver& resolve);
 
     void addFeedActive(rocksdb::WriteBatch& batch, const Organization& org);
     void moveFeedToDissolved(rocksdb::WriteBatch& batch, const Organization& org);
