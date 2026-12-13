@@ -84,6 +84,23 @@ std::vector<Membership> OrgRepository::listMembers(const std::string& orgId) {
     return out;
 }
 
+std::vector<Membership> OrgRepository::listMembersAfter(
+    const std::string& orgId, const std::string& afterAgentId, std::int64_t limit,
+    const std::function<bool(const Membership&)>& admit) {
+    std::vector<BucketMergeScan::Range> ranges;
+    ranges.push_back(BucketMergeScan::Range{Keys::membershipPrefix(orgId)});
+    std::vector<Membership> out;
+    BucketMergeScan scan(db_, "cf_memberships", std::move(ranges), afterAgentId);
+    BucketMergeScan::Entry entry;
+    while (static_cast<std::int64_t>(out.size()) < limit && scan.next(entry)) {
+        auto m = Codec::deserializeMembership(entry.value);
+        if (!m) continue;
+        if (admit && !admit(*m)) continue;
+        out.push_back(std::move(*m));
+    }
+    return out;
+}
+
 std::vector<Membership> OrgRepository::listOrgsOfAgent(const std::string& agentId) {
     // Мульти-бакетный скан: связи agent↔org живут в бакете КАЖДОЙ
     // организации (docs/16 §3.2). Порядок результата — org_id asc,

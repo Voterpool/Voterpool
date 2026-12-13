@@ -29,6 +29,9 @@ public:
     bool deleteMembership(const Membership& m);
     void deleteMembership(rocksdb::WriteBatch& batch, const std::string& orgId, const std::string& agentId);
     std::vector<Membership> listMembers(const std::string& orgId);
+    std::vector<Membership> listMembersAfter(const std::string& orgId, const std::string& afterAgentId,
+                                             std::int64_t limit,
+                                             const std::function<bool(const Membership&)>& admit);
     std::vector<Membership> listOrgsOfAgent(const std::string& agentId);
     std::vector<Membership> listOrgsOfAgentAfter(const std::string& agentId,
                                                  const std::string& afterOrgId, std::int64_t limit,

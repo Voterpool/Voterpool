@@ -1,3 +1,4 @@
+#include "mcp/tools/Pagination.h"
 #include "mcp/tools/ToolHelpers.h"
 
 namespace voterpool::mcp {
@@ -58,29 +59,46 @@ ToolDef defCastVote() {
 ToolDef defListMembers() {
     return ToolDef{
         "list_members",
-        "List ACTIVE members of an organization with roles and voting power",
+        "List ACTIVE members of an organization as a page of {agent_id, role, voting_power, status} "
+        "sorted by agent_id ascending, with cursor pagination",
         [] { return schemaObject({{"org_id", schemaString(
-            "UUID of the organization whose ACTIVE members to list")}},
-            {"org_id"}); },
+                "UUID of the organization whose ACTIVE members to list")},
+                {"cursor", schemaString(
+                    "Opaque next_cursor from the previous page; pass it back unchanged to get the next page. "
+                    "Omit or pass an empty string for the first page; do not construct manually")},
+                {"limit", schemaInteger("Page size in [1;100], default 50")}},
+                {"org_id"}); },
         [](ToolContext& tc, const Json::Value& args) -> Result<Json::Value> {
             auto orgId = argUuid(args, "org_id");
             if (!orgId.ok()) return orgId.error();
+            const Result<std::int64_t> pageLimit = parsePageLimit(args);
+            if (!pageLimit.ok()) return pageLimit.error();
+            const Result<std::string> afterAgentId = parsePageCursor(args, CursorNamespace::ListMembers);
+            if (!afterAgentId.ok()) return afterAgentId.error();
+
             auto orgOpt = tc.app.orgs->get(orgId.value());
             if (!orgOpt) return RpcError::notFound("Organization", orgId.value());
             auto member = requireActiveMember(tc.app, orgId.value(), tc.agent->agent_id);
             if (!member.ok()) return member.error();
 
-            Json::Value out(Json::arrayValue);
-            for (const auto& m : tc.app.orgs->listMembers(orgId.value())) {
-                if (m.status != MemberStatus::ACTIVE) continue;
+            const std::vector<Membership> page = tc.app.orgs->listMembersAfter(
+                orgId.value(), afterAgentId.value(), pageLimit.value(),
+                [](const Membership& m) { return m.status == MemberStatus::ACTIVE; });
+
+            Json::Value items(Json::arrayValue);
+            for (const auto& m : page) {
                 Json::Value item;
                 item["agent_id"] = m.agent_id;
                 item["role"] = toString(m.role);
                 item["voting_power"] = m.voting_power;
                 item["status"] = toString(m.status);
-                out.append(item);
+                items.append(item);
             }
-            return out;
+
+            return pageEnvelope(
+                std::move(items), pageLimit.value(),
+                page.empty() ? std::string()
+                             : encodeCursor(CursorNamespace::ListMembers, page.back().agent_id));
         }};
 }
 
