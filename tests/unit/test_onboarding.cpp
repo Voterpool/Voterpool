@@ -209,7 +209,10 @@ TEST(OnboardingUnit, GetProposalFullCardWithVotes) {
     EXPECT_EQ(card["action_applied"], Json::Value(Json::nullValue));
     EXPECT_FALSE(card["config_delta_applied"].asBool());
 
-    const Json::Value& votes = card["votes"];
+    ASSERT_TRUE(card["votes"].isObject()) << card.toStyledString();
+    ASSERT_TRUE(card["votes"]["items"].isArray()) << card.toStyledString();
+    EXPECT_EQ(card["votes"]["next_cursor"].asString(), "");
+    const Json::Value& votes = card["votes"]["items"];
     ASSERT_EQ(votes.size(), 1u);
     EXPECT_EQ(votes[0]["agent_id"].asString(), voter.agent_id);
     EXPECT_EQ(votes[0]["decision"].asString(), "YES");

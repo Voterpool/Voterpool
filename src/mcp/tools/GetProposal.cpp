@@ -1,3 +1,4 @@
+#include "mcp/tools/Pagination.h"
 #include "mcp/tools/ToolHelpers.h"
 
 namespace voterpool::mcp {
@@ -6,14 +7,24 @@ ToolDef defGetProposal() {
     return ToolDef{
         "get_proposal",
         "Fetch the full card of a single proposal by proposal_id: status, aggregated powers, "
-        "timestamps, applied action/config_delta flags and (for ACTIVE members) the complete "
-        "vote list with each agent's decision and power at vote",
+        "timestamps, applied action/config_delta flags and (for ACTIVE members) a page of votes "
+        "{agent_id, decision, power_at_vote} ordered by agent_id ascending, with cursor pagination "
+        "through votes_cursor/votes_limit",
         [] { return schemaObject({{"proposal_id", schemaString(
-            "UUID of the proposal card to fetch (full card with votes for ACTIVE members)")}},
+            "UUID of the proposal card to fetch (full card with a page of votes for ACTIVE members)")},
+            {"votes_cursor", schemaString(
+                "Opaque next_cursor from the previous votes page; pass it back unchanged to get the "
+                "next page. Omit or pass an empty string for the first page; do not construct manually")},
+            {"votes_limit", schemaInteger("Page size for votes in [1;100], default 50")}},
             {"proposal_id"}); },
         [](ToolContext& tc, const Json::Value& args) -> Result<Json::Value> {
             auto proposalId = argUuid(args, "proposal_id");
             if (!proposalId.ok()) return proposalId.error();
+            const Result<std::int64_t> votesLimit = parsePageLimit(args, "votes_limit");
+            if (!votesLimit.ok()) return votesLimit.error();
+            const Result<std::string> votesAfter =
+                parsePageCursor(args, CursorNamespace::GetProposalVotes, "votes_cursor");
+            if (!votesAfter.ok()) return votesAfter.error();
 
             // Изоляция: резолвим org_id одним O(1) lookup (как cast_vote), затем
             // стандартная проверка членства (docs/03 §1.3.2).
@@ -54,15 +65,20 @@ ToolDef defGetProposal() {
             }
             if (p->config_delta) out["config_delta"] = Codec::orgConfigToJson(*p->config_delta);
 
-            Json::Value votes(Json::arrayValue);
-            for (const auto& v : tc.app.votes->listByProposal(orgId, p->proposal_id)) {
+            const std::vector<Vote> votes = tc.app.votes->listByProposalAfter(
+                orgId, p->proposal_id, votesAfter.value(), votesLimit.value());
+            Json::Value voteItems(Json::arrayValue);
+            for (const auto& v : votes) {
                 Json::Value item;
                 item["agent_id"] = v.agent_id;
                 item["decision"] = toString(v.decision);
                 item["power_at_vote"] = v.power_at_vote;
-                votes.append(item);
+                voteItems.append(item);
             }
-            out["votes"] = std::move(votes);
+            out["votes"] = pageEnvelope(
+                std::move(voteItems), votesLimit.value(),
+                votes.empty() ? std::string()
+                              : encodeCursor(CursorNamespace::GetProposalVotes, votes.back().agent_id));
             return out;
         }};
 }

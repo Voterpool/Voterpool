@@ -5,6 +5,7 @@
 #include "storage/Codec.h"
 #include "storage/RocksDBWrapper.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,6 +20,8 @@ public:
     bool put(const std::string& orgId, const Vote& v);
     std::optional<Vote> get(const std::string& orgId, const std::string& proposalId, const std::string& agentId);
     std::vector<Vote> listByProposal(const std::string& orgId, const std::string& proposalId);
+    std::vector<Vote> listByProposalAfter(const std::string& orgId, const std::string& proposalId,
+                                          const std::string& afterAgentId, std::int64_t limit);
 
 private:
     RocksDBWrapper& db_;

@@ -346,7 +346,9 @@ TEST(E2eOnboarding, FullAutonomousOnboardingMetaOnlyClient) {
     cardArgs["proposal_id"] = pid;
     Json::Value card = unwrap(callWith("get_proposal", cardArgs, {}, false, m.token));
     EXPECT_EQ(card["status"].asString(), "PASSED");
-    EXPECT_EQ(card["votes"].size(), 2u);
+    ASSERT_TRUE(card["votes"].isObject()) << card.toStyledString();
+    EXPECT_EQ(card["votes"]["items"].size(), 2u);
+    EXPECT_EQ(card["votes"]["next_cursor"].asString(), "");
 }
 
 TEST(E2eOnboarding, IsolationAndErrorPaths) {

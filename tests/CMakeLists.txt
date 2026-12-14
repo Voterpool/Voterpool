@@ -52,6 +52,7 @@ add_executable(voterpool_integration_tests
     integration/test_proposals_pages.cpp
     integration/test_pending_members_pages.cpp
     integration/test_members_pages.cpp
+    integration/test_proposal_votes_pages.cpp
 )
 target_link_libraries(voterpool_integration_tests PRIVATE voterpool_core GTest::gtest_main)
 

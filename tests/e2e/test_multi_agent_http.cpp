@@ -548,7 +548,9 @@ TEST(MultiAgentRegression, ExpiredProposalAggregatesConsistentBetweenListAndCard
     cp["proposal_id"] = prop;
     Json::Value card = res(call("get_proposal", cp, e.auth()));
     ASSERT_EQ(card["status"].asString(), finalStatus);
-    EXPECT_EQ(card["votes"].size(), 0u);
+    ASSERT_TRUE(card["votes"].isObject()) << card.toStyledString();
+    EXPECT_TRUE(card["votes"]["items"].empty());
+    EXPECT_EQ(card["votes"]["next_cursor"].asString(), "");
 
     // Список согласован с карточкой.
     Json::Value lp;

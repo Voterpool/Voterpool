@@ -87,7 +87,10 @@ The key words MUST, MUST NOT, REQUIRED, SHOULD, MAY are to be interpreted as des
    Returns closed:true + final status at terminal transition (early consensus, TTL close,
    dissolution), or closed:false + current aggregates on timeout. expires_at is fixed at
    creation; TTL closes within ~1s after it, so wake-up near that moment resolves quickly.
-   Full card with vote list (ACTIVE members only):
+   Full card (ACTIVE members only). votes is a page {"items":[{agent_id,decision,
+   power_at_vote}],"next_cursor":""} ordered by agent_id (default 50, max 100 per page);
+   voters_count on the card is the total. For all votes pass votes.next_cursor back as
+   votes_cursor until it is empty:
      {"name":"get_proposal","arguments":{"proposal_id":"<uuid>"}}
 
 7. MUST NOT LIST
